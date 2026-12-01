@@ -28,10 +28,10 @@ const GR_DESDE_BASE = '2026-12-01';
 const GR_TIPOS_GESTION = ['Contacto con el cliente', 'Intento de contacto sin respuesta', 'Turno o visita coordinada',
     'Reparación / solución en curso', 'Seguimiento interno', 'Otro'];
 const GR_RESULTADOS = ['Solucionado', 'Solucionado parcialmente', 'Sin solución', 'Cliente no responde', 'Reclamo no corresponde'];
-const GR_PLAZO_ORDEN = ['Vencido', 'Vence hoy', 'A tiempo', 'Fuera de plazo', 'En plazo', 'Anterior al seguimiento', 'Sin fecha'];
+const GR_PLAZO_ORDEN = ['Vencido', 'Vence hoy', 'A tiempo', 'Fuera de plazo', 'En plazo', 'Gestionado sin fecha', 'Anterior al seguimiento', 'Sin fecha'];
 const GR_PLAZO_CLASE = {
     'Vencido': 'gr-rojo', 'Vence hoy': 'gr-naranja', 'A tiempo': 'gr-azul', 'Fuera de plazo': 'gr-ambar',
-    'En plazo': 'gr-verde', 'Anterior al seguimiento': 'gr-gris', 'Sin fecha': 'gr-gris'
+    'En plazo': 'gr-verde', 'Gestionado sin fecha': 'gr-gris', 'Anterior al seguimiento': 'gr-gris', 'Sin fecha': 'gr-gris'
 };
 const GR_ETAPAS = ['Pendiente', 'Derivado', 'En gestión', 'Cerrado'];
 
@@ -103,10 +103,11 @@ function grGestionesReporte(desc) {
 }
 
 // ── Casos ──
-function grCasos() {
+// todos = sin los filtros del tablero (para la alerta de primera instancia)
+function grCasos(todos = false) {
     const hoy = grHoy(), desde = grDesde();
     const motivos = {};
-    filteredData.forEach(d => {
+    (todos ? originalData : filteredData).forEach(d => {
         const k = claveCruce(d);
         const x = motivos[k] = motivos[k] || { tips: new Set(), estado: '', desc: '' };
         if (!RECLAMO_EXCLUIR.includes(d.tipologia)) x.tips.add(d.tipologia);
@@ -124,7 +125,7 @@ function grCasos() {
     });
 
     const casos = [];
-    filteredSurvey().forEach(r => {
+    (todos ? surveyData : filteredSurvey()).forEach(r => {
         if (!esReclamo(r)) return;
         const clave = grClave(r, areaActual);
         const mot = motivos[claveCruce(r)] || null;
@@ -146,7 +147,9 @@ function grCasos() {
         const derivadoReporte = /deriv/i.test(repEstado);
         const primeraDeriv = derivs.length ? derivs.map(grDia).sort()[0] : '';
         const primeraGest = gests.length ? gests.map(grDia).sort()[0] : '';
-        const primera = [primeraDeriv, primeraGest].filter(Boolean).sort()[0] || '';
+        // Primera instancia: derivación, gestión o cierre registrado (lo primero que haya)
+        const cierresPropios = entradas.filter(e => e.a === 'cierre' && e.origen !== 'reporte').map(grDia);
+        const primera = [primeraDeriv, primeraGest, ...cierresPropios].filter(Boolean).sort()[0] || '';
         const ultDeriv = derivs[derivs.length - 1] || null;
         const ultGest = gests[gests.length - 1] || null;
         const derivadoA = ultDeriv ? (ultDeriv.para || '') : (derivadoReporte ? 'Derivado (reporte)' : '');
@@ -155,6 +158,7 @@ function grCasos() {
         let plazo;
         if (!carga) plazo = 'Sin fecha';
         else if (primera) plazo = primera <= vence ? 'En plazo' : 'Fuera de plazo';
+        else if (repEstado) plazo = 'Gestionado sin fecha';   // el reporte dice Derivado/Finalizado pero sin fecha de gestión
         else if (carga < desde) plazo = 'Anterior al seguimiento';
         else plazo = hoy > vence ? 'Vencido' : hoy === vence ? 'Vence hoy' : 'A tiempo';
         const fCierre = cierre && cierre.f ? (cierre.origen === 'reporte' ? cierre.f : grDia(cierre)) : '';
@@ -169,7 +173,8 @@ function grCasos() {
             dCierre: fCierre ? grDiasHabiles(carga, fCierre) : null,
             antiguedad: !cierre && carga ? grDiasHabiles(carga, hoy) : null,
             motivos: mot ? [...mot.tips] : [], entradas, puntaje: r.csat, hot: r.csat <= 3,
-            reincidente: otros.size, anteriores: [...otros]
+            reincidente: otros.size, anteriores: [...otros],
+            sinPrimera: !primera && ['Vencido', 'Vence hoy', 'A tiempo'].includes(plazo)
         });
     });
     return casos;
@@ -262,6 +267,7 @@ function renderGestionReclamos() {
         && (grFiltro.especial !== 'mios' || (yo && vbNorm(c.responsable || '').includes(yo)))
         && (grFiltro.especial !== 'reinc' || c.reincidente)
         && (grFiltro.especial !== 'hot' || c.hot)
+        && (grFiltro.especial !== 'primera' || c.sinPrimera)
         && (!txt || vbNorm([c.r.cliente, c.r.orden, c.r.interno, c.r.dominio, c.r.asesor, c.r.taller, c.r.comentario, c.motivos.join(' '), c.responsable].join(' ')).includes(txt)))
         .sort((a, b) => GR_PLAZO_ORDEN.indexOf(a.plazo) - GR_PLAZO_ORDEN.indexOf(b.plazo) || (a.cerrado - b.cerrado) || String(b.carga).localeCompare(String(a.carga)));
     const POR_PAGINA = 50;
@@ -300,7 +306,7 @@ function renderGestionReclamos() {
                 <select id="grResp" aria-label="Responsable">${opt('', 'Todos los responsables', grFiltro.responsable)}${responsables.map(r => opt(r, r, grFiltro.responsable)).join('')}</select>
                 <input type="search" id="grTexto" placeholder="Buscar cliente, ${T.Orden.toLowerCase()}, dominio, comentario…" value="${escHtml(grFiltro.texto)}">
             </div>
-            <div class="gr-chips">${chip('', 'Todos')}${chip('mios', `👤 Mis casos${grUsuario() ? ' (' + escHtml(grUsuario()) + ')' : ''}`)}${chip('hot', '🔥 Puntaje 1 a 3')}${chip('reinc', '♻️ Reincidentes')}</div>
+            <div class="gr-chips">${chip('', 'Todos')}${chip('primera', '⏳ Sin primera instancia')}${chip('mios', `👤 Mis casos${grUsuario() ? ' (' + escHtml(grUsuario()) + ')' : ''}`)}${chip('hot', '🔥 Puntaje 1 a 3')}${chip('reinc', '♻️ Reincidentes')}</div>
             <div class="table-scroll"><table class="cruce-table gr-bandeja">
                 <thead><tr><th>Plazo</th><th>Carga</th><th>Vence</th><th>Cliente</th><th>${unidad().S}</th><th>Marca</th><th>${T.Taller}</th>
                     <th class="num">Puntaje</th><th>Motivo</th><th>Derivado a</th><th>Última gestión</th><th>Cierre</th><th>Etapa</th></tr></thead>
@@ -325,6 +331,7 @@ function renderGestionReclamos() {
                 ${sheetsConfig() ? 'Se guarda en la hoja: vale para todos.' : 'Se guarda en este navegador.'}</p>
             <label class="gr-desde">Seguimiento desde <input type="date" id="grDesde" value="${grDesde()}"></label>
             <p class="cruce-nota">Días no hábiles: sábados, domingos y feriados nacionales 2026 (incluye los no laborables con fines turísticos: 23/3, 10/7 y 7/12).</p>
+            ${grConfigAlertasHtml(marcas)}
         </details>`;
 
     const re = () => { grFiltro.pagina = 1; renderGestionReclamos(); };
@@ -353,6 +360,14 @@ function renderGestionReclamos() {
         try { localStorage.setItem('cxGestionDesde', v); } catch (err) { /* sin almacenamiento */ }
         if (sheetsConfig() && typeof sheetsGuardarConfigCompartida === 'function') await sheetsGuardarConfigCompartida({ gestionDesde: v });
         renderGestionReclamos();
+    };
+    renderAlertaReclamos();
+    const ga = document.getElementById('grAlertasGuardar');
+    if (ga) ga.onclick = async () => {
+        const emails = document.getElementById('grAlertasEmails').value.trim();
+        const marcasSel = [...cont.querySelectorAll('.gr-alertas-marca input:checked')].map(i => i.value);
+        const ok = await sheetsGuardarConfigCompartida({ alertas: { emails, marcas: marcasSel } });
+        document.getElementById('grAlertasMsg').textContent = ok ? 'Guardado. Ejecutá activarAlertas() en Apps Script si todavía no lo hiciste.' : 'No se pudo guardar.';
     };
     cont.querySelectorAll('.gr-fila').forEach(tr => tr.addEventListener('click', () => {
         const c = casos.find(x => x.clave === tr.dataset.caso);
@@ -548,3 +563,89 @@ registrarFuenteExcel('grBandejaCard', () => {
         ] }]
     };
 });
+
+// ── Alerta de primera instancia ──
+// Desde que se carga el reclamo hasta que se registra la primera instancia (derivación, gestión o cierre), el tablero
+// muestra un aviso fijo arriba (en las dos áreas y en todas las solapas), el número en la pestaña del navegador y,
+// si se activan, avisos de escritorio cuando entra un reclamo nuevo. Fuera del tablero avisa el script por mail.
+function grPendientesPrimera() {
+    const out = [];
+    ['postventa', 'ventas'].forEach(a => {
+        const datos = a === areaActual ? surveyData : (AREAS[a] && AREAS[a].surveyData) || [];
+        if (!datos.length) return;
+        enArea(a, () => grCasos(true)).filter(c => c.sinPrimera).forEach(c => out.push(c));
+    });
+    return out;
+}
+function grAvisados() { try { return new Set(JSON.parse(localStorage.getItem('cxAvisados') || '[]')); } catch (e) { return new Set(); } }
+function grGuardarAvisados(claves) { try { localStorage.setItem('cxAvisados', JSON.stringify(claves)); } catch (e) { /* sin almacenamiento */ } }
+const GR_TITULO = document.title.replace(/^\(\d+\)\s*/, '');
+
+function renderAlertaReclamos() {
+    const caja = document.getElementById('grAlerta');
+    if (!caja) return;
+    const pend = grPendientesPrimera();
+    document.title = pend.length ? `(${pend.length}) ${GR_TITULO}` : GR_TITULO;
+    if (!pend.length) { caja.hidden = true; caja.innerHTML = ''; return; }
+    const cuenta = (area, plazo) => pend.filter(c => (!area || c.area === area) && (!plazo || c.plazo === plazo)).length;
+    const venc = cuenta(null, 'Vencido'), hoy = cuenta(null, 'Vence hoy'), atiempo = cuenta(null, 'A tiempo');
+    const avisados = grAvisados();
+    const nuevos = pend.filter(c => !avisados.has(c.clave));
+    const nivel = venc ? 'gr-alerta-roja' : hoy ? 'gr-alerta-naranja' : 'gr-alerta-azul';
+    const porArea = ['postventa', 'ventas'].filter(a => cuenta(a)).map(a => {
+        const vw = pend.filter(c => c.area === a && String(c.marca).toUpperCase() === 'VOLKSWAGEN').length;
+        return `<button type="button" class="gr-alerta-area" data-ir="${a}">${a === 'ventas' ? '🚗' : '🔧'} ${AREA_NOMBRES[a]}: <strong>${cuenta(a)}</strong>${vw ? ` <span>(VW ${vw})</span>` : ''}</button>`;
+    }).join('');
+    const permiso = typeof Notification !== 'undefined' ? Notification.permission : 'denied';
+    caja.className = `gr-alerta ${nivel}${nuevos.length ? ' gr-alerta-nueva' : ''}`;
+    caja.innerHTML = `<span class="gr-alerta-icono" aria-hidden="true">🔔</span>
+        <div class="gr-alerta-txt"><strong>${pend.length} reclamo${pend.length === 1 ? '' : 's'} esperan la primera instancia</strong> (derivación o gestión)
+            ${nuevos.length ? `<span class="gr-alerta-badge">${nuevos.length} nuevo${nuevos.length === 1 ? '' : 's'}</span>` : ''}
+            <span class="gr-alerta-det">🔴 ${venc} vencidos · 🟠 ${hoy} vencen hoy · 🔵 ${atiempo} a tiempo · plazo: 24 hs hábiles desde la carga</span></div>
+        <div class="gr-alerta-acc">${porArea}
+            ${permiso === 'default' ? '<button type="button" class="btn-secondary gr-alerta-notif" id="grNotif">Avisarme en el escritorio</button>' : ''}</div>`;
+    caja.hidden = false;
+    caja.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => grIrAPendientes(b.dataset.ir));
+    const bn = document.getElementById('grNotif');
+    if (bn) bn.onclick = async () => { try { await Notification.requestPermission(); } catch (e) { /* sin permiso */ } renderAlertaReclamos(); };
+    // Aviso de escritorio por los reclamos que entraron desde la última vez
+    if (nuevos.length && permiso === 'granted') {
+        try {
+            const n = new Notification(`🔔 ${nuevos.length} reclamo${nuevos.length === 1 ? '' : 's'} nuevo${nuevos.length === 1 ? '' : 's'} sin primera instancia`, {
+                body: nuevos.slice(0, 4).map(c => `${c.marca} · ${c.r.cliente} · puntaje ${c.puntaje}`).join('\n') + (nuevos.length > 4 ? `\n… y ${nuevos.length - 4} más` : ''),
+                tag: 'cx-reclamos'
+            });
+            n.onclick = () => { window.focus(); grIrAPendientes(nuevos[0].area); n.close(); };
+        } catch (e) { /* el navegador no permite avisos acá */ }
+    }
+    if (nuevos.length) grGuardarAvisados(pend.map(c => c.clave));
+}
+
+// Lleva a la bandeja del área con los casos sin primera instancia
+function grIrAPendientes(area) {
+    if (area !== areaActual) elegirArea(area);
+    grFiltro = { ...grFiltro, especial: 'primera', plazo: '', etapa: '', responsable: '', texto: '', marca: '', pagina: 1 };
+    const tab = document.querySelector('.tab-btn[data-tab="13"]');
+    if (tab) tab.click();
+    setTimeout(() => document.getElementById('grBandejaCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+}
+// Los plazos cambian con la hora (a tiempo → vence hoy → vencido): se revisa cada 5 minutos
+setInterval(() => { if (document.visibilityState === 'visible') renderAlertaReclamos(); }, 5 * 60 * 1000);
+
+// Configuración de las alertas por mail (las envía el script de la hoja; se guarda en la configuración compartida)
+function grConfigAlertasHtml(marcas) {
+    if (!sheetsConfig()) return `<h4 class="gr-sub">📧 Alertas por mail</h4><p class="cruce-nota">Conectá Google Sheets (☁️) para que la hoja avise por mail de los reclamos sin primera instancia, aunque nadie tenga el tablero abierto.</p>`;
+    const cfg = (typeof sheetsConfigCompartida !== 'undefined' && sheetsConfigCompartida) || {};
+    const al = cfg.alertas || {}, est = cfg.alertasEstado || {};
+    const elegidas = (al.marcas || []).map(m => String(m).toUpperCase());
+    const hora = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+    const estado = est.activas
+        ? `✅ Activas · última revisión ${hora(est.ultima) || '—'} · ${est.pendientes ?? '—'} sin primera instancia${est.enviado ? ' · último mail ' + hora(est.enviado) : ''}${est.aviso ? ' · ⚠️ ' + escHtml(est.aviso) : ''}`
+        : '⚪ Todavía no están activas: en Apps Script elegí la función <strong>activarAlertas</strong> y tocá ▶ Ejecutar (una sola vez, autoriza el envío de mails).';
+    return `<h4 class="gr-sub">📧 Alertas por mail</h4>
+        <p class="cruce-nota">La hoja revisa cada hora (y un minuto después de cada carga de encuestas) y manda un mail cuando entran reclamos sin primera instancia;
+            además, un resumen diario a partir de las 9 con los vencidos y los que vencen hoy. ${estado}</p>
+        <label class="gr-alertas-campo">Destinatarios (separados por coma)<input type="text" id="grAlertasEmails" value="${escHtml(al.emails || '')}" placeholder="nombre@empresa.com, otro@empresa.com"></label>
+        <div class="gr-alertas-marca"><span>Marcas (ninguna marcada = todas):</span>${marcas.map(m => `<label><input type="checkbox" value="${escHtml(String(m).toUpperCase())}"${elegidas.includes(String(m).toUpperCase()) ? ' checked' : ''}> ${escHtml(m)}</label>`).join('')}</div>
+        <button type="button" class="btn-secondary" id="grAlertasGuardar">Guardar alertas</button> <span class="cruce-nota" id="grAlertasMsg"></span>`;
+}

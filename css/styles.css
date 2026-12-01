@@ -683,3 +683,25 @@ body.dm-abierto { overflow: hidden; }
 .gr-bitacora li.gr-bit-cierre::before { background: var(--success); }
 .gr-bitacora li.gr-bit-nota::before { background: var(--border-color); }
 @media (max-width: 700px) { .gr-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gr-paso { grid-template-columns: 1fr 50px; } .gr-paso-barra, .gr-paso-s { grid-column: 1 / -1; } }
+/* Alerta de primera instancia (arriba de todo, en las dos áreas) */
+.gr-alerta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem;
+    border: 1px solid; position: sticky; top: 0.5rem; z-index: 30; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
+.gr-alerta[hidden] { display: none; }
+.gr-alerta-roja { background: #fdecec; border-color: #f1b5b5; color: #7d1717; }
+.gr-alerta-naranja { background: #fff3e6; border-color: #f6c999; color: #7a3d00; }
+.gr-alerta-azul { background: #eaf2fb; border-color: #b9d3ee; color: #1f4e79; }
+.gr-alerta-icono { font-size: 22px; }
+.gr-alerta-nueva .gr-alerta-icono { animation: gr-campana 1s ease-in-out 3; display: inline-block; transform-origin: top center; }
+@keyframes gr-campana { 0%,100% { transform: rotate(0); } 25% { transform: rotate(18deg); } 75% { transform: rotate(-18deg); } }
+.gr-alerta-txt { flex: 1; min-width: 240px; font-size: 13.5px; line-height: 1.45; }
+.gr-alerta-det { display: block; font-size: 12px; opacity: 0.9; }
+.gr-alerta-badge { display: inline-block; background: #c0392b; color: #fff; border-radius: 999px; font-size: 11px; font-weight: 700; padding: 1px 8px; margin-left: 6px; }
+.gr-alerta-acc { display: flex; gap: 6px; flex-wrap: wrap; }
+.gr-alerta-area { border: 1px solid currentColor; background: rgba(255,255,255,0.7); color: inherit; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
+.gr-alerta-area:hover { background: #fff; }
+.gr-alerta-area span { opacity: 0.8; }
+.gr-alerta-notif { height: 32px; font-size: 12px; }
+.gr-alertas-campo { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; margin: 0.4rem 0; max-width: 620px; }
+.gr-alertas-campo input { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; }
+.gr-alertas-marca { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 0.4rem 0 0.7rem; align-items: center; }
+.gr-alertas-marca > span { color: var(--text-secondary); font-size: 12px; }

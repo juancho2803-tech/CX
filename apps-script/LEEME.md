@@ -80,3 +80,14 @@ La hoja funciona como historial. Cada vez que se sube un reporte, el tablero lee
 ## Gestión de reclamos
 
 La pestaña **Gestion Reclamos** guarda la bitácora de cada caso (una fila por caso, con las acciones en formato JSON). El script la crea sola la primera vez que alguien registra una acción. Si dos personas registran acciones en el mismo caso, se suman las dos. "Seguimiento desde" se guarda en la configuración compartida (Propiedades del script → CONFIG).
+
+## Alertas por mail de reclamos sin primera instancia
+
+1. En el tablero: **Gestión de reclamos → ⚙️ → 📧 Alertas por mail**. Cargá los destinatarios (separados por coma) y, si querés, las marcas (ninguna marcada = todas). Tocá **Guardar alertas**.
+2. En Apps Script: elegí la función **activarAlertas** y tocá **▶ Ejecutar** (una sola vez). Google pide permiso para **enviar mails como vos** y para **programar activadores**: aceptalo.
+
+Desde ahí la hoja revisa **cada hora** y **un minuto después de cada carga de encuestas**:
+- Si entraron reclamos (encuestas completadas con puntaje distinto de 5, cargados desde "Seguimiento desde") **sin primera instancia** (derivación, gestión o cierre en la bitácora; en Ventas, también una gestión o estado del reporte de motivos), manda un mail con los nuevos y los vencidos.
+- Un **resumen diario**, en la primera revisión desde las 9 de un día hábil, si hay vencidos o que vencen hoy.
+
+Cada reclamo se avisa una vez como nuevo (la hoja oculta **Avisos** guarda los ya avisados). Para frenarlas: ejecutá **desactivarAlertas**. Los mails salen de la cuenta dueña del script (cuentas comunes de Gmail: hasta 100 destinatarios por día).

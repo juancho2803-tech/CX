@@ -7,6 +7,9 @@
  * lo que llega se UNE con lo que ya está en la hoja (sin duplicar registros), así dos personas que guardan
  * a la vez no se pisan. También guarda la configuración compartida del tablero (p. ej. ejecutivo por marca).
  *
+ * Alertas por mail de reclamos sin primera instancia (opcional): cargar los destinatarios en el tablero
+ * (Gestión de reclamos → ⚙️) y ejecutar UNA VEZ la función activarAlertas() para autorizar el envío de mails.
+ *
  * Instalación (una sola vez): ver apps-script/LEEME.md
  *  1. Crear una hoja de cálculo en Google Drive → Extensiones → Apps Script → pegar este archivo.
  *  2. Ejecutar la función configurarClave() (cambiá antes la clave de ejemplo).
@@ -156,6 +159,8 @@ function doPost(e) {
       hoja.setName(nombre);
       const total = hoja.getLastRow() - 1;
       escribirInfo_(libro, pedido.base, total);
+      // Encuestas nuevas: en un minuto se revisa si hay reclamos que esperan la primera instancia
+      if (/^encuestas/.test(pedido.base)) programarRevisionTrasCarga_();
       return respuesta_({ ok: true, total: total, recibidas: escritas });
     }
 
@@ -223,4 +228,169 @@ function leerInfo_(libro, base) {
   const filas = hoja.getRange(2, 1, hoja.getLastRow() - 1, 3).getValues();
   const f = filas.find(r => r[0] === base);
   return f && f[2] instanceof Date ? f[2].toISOString() : '';
+}
+
+
+// ═══════════════ Alertas por mail: reclamos sin primera instancia ═══════════════
+// Caso = encuesta COMPLETADA con puntaje distinto de 5. Base = carga del reclamo (fecha del último estado; si falta,
+// la fecha de la encuesta). Plazo: 24 horas hábiles = hasta el final del día hábil siguiente (sin fines de semana
+// ni feriados). Primera instancia = derivación, gestión o cierre registrado en la bitácora del tablero (o, en
+// Ventas, una gestión o estado de resolución en el reporte de motivos).
+// Avisa: 1) apenas se guardan encuestas nuevas y en la revisión de cada hora, si entraron reclamos nuevos sin
+// primera instancia; 2) un resumen diario (primera revisión desde las 9 en día hábil) con vencidos y los que vencen hoy.
+
+const ZONA = 'America/Argentina/Buenos_Aires';
+const FERIADOS = ['2026-01-01', '2026-02-16', '2026-02-17', '2026-03-23', '2026-03-24', '2026-04-02', '2026-04-03', '2026-05-01',
+  '2026-05-25', '2026-06-15', '2026-06-20', '2026-07-09', '2026-07-10', '2026-08-17', '2026-10-12', '2026-11-23',
+  '2026-12-07', '2026-12-08', '2026-12-25'];
+const TABLERO_URL = 'https://juancho2803-tech.github.io/CX/';
+
+// Ejecutar una vez (autoriza el envío de mails y deja la revisión de cada hora programada)
+function activarAlertas() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'revisarReclamosPendientes').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('revisarReclamosPendientes').timeBased().everyHours(1).create();
+  guardarEstadoAlertas_({ activas: true });
+  const r = revisarReclamosPendientes();
+  Logger.log('Alertas activadas. Reclamos sin primera instancia: ' + r.pendientes + ' · mail enviado: ' + (r.enviado ? 'sí' : 'no'));
+}
+function desactivarAlertas() {
+  ScriptApp.getProjectTriggers().filter(t => /revisarReclamosPendientes|alertaTrasCarga_/.test(t.getHandlerFunction())).forEach(t => ScriptApp.deleteTrigger(t));
+  guardarEstadoAlertas_({ activas: false });
+}
+
+function programarRevisionTrasCarga_() {
+  try {
+    const cfg = JSON.parse(PropertiesService.getScriptProperties().getProperty('CONFIG') || '{}');
+    if (!cfg.alertasEstado || !cfg.alertasEstado.activas) return;
+    if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'alertaTrasCarga_')) return;
+    ScriptApp.newTrigger('alertaTrasCarga_').timeBased().after(60 * 1000).create();
+  } catch (e) { /* sin permiso para programar: queda la revisión de cada hora */ }
+}
+function alertaTrasCarga_() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'alertaTrasCarga_').forEach(t => ScriptApp.deleteTrigger(t));
+  revisarReclamosPendientes();
+}
+
+function guardarEstadoAlertas_(cambios) {
+  const props = PropertiesService.getScriptProperties();
+  const cfg = JSON.parse(props.getProperty('CONFIG') || '{}');
+  cfg.alertasEstado = Object.assign(cfg.alertasEstado || {}, cambios);
+  props.setProperty('CONFIG', JSON.stringify(cfg));
+}
+
+const iso_ = d => Utilities.formatDate(d, ZONA, 'yyyy-MM-dd');
+const fechaDe_ = s => { const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
+function esHabil_(s) { const dw = fechaDe_(s).getDay(); return dw !== 0 && dw !== 6 && FERIADOS.indexOf(s) < 0; }
+function sumarDia_(s) { const d = fechaDe_(s); d.setDate(d.getDate() + 1); return Utilities.formatDate(d, ZONA, 'yyyy-MM-dd'); }
+function habilSiguiente_(s) { let d = sumarDia_(s); while (!esHabil_(d)) d = sumarDia_(d); return d; }
+function vence_(s) { return habilSiguiente_(esHabil_(s) ? s : habilSiguiente_(s)); }
+
+function leerHoja_(libro, nombre) {
+  const h = libro.getSheetByName(nombre);
+  if (!h || h.getLastRow() < 2) return [];
+  const v = h.getRange(1, 1, h.getLastRow(), h.getLastColumn()).getDisplayValues();
+  const cab = v[0];
+  return v.slice(1).map(f => { const o = {}; cab.forEach((c, i) => { o[c] = f[i]; }); return o; });
+}
+
+function revisarReclamosPendientes() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60000)) return { pendientes: 0, enviado: false };
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const cfg = JSON.parse(props.getProperty('CONFIG') || '{}');
+    const alertas = cfg.alertas || {};
+    const destinatarios = String(alertas.emails || '').split(/[,;\s]+/).filter(x => /@/.test(x));
+    const marcas = (alertas.marcas || []).map(m => String(m).toUpperCase());
+    const desde = cfg.gestionDesde || '2026-12-01';
+    const hoy = iso_(new Date());
+    const libro = SpreadsheetApp.getActiveSpreadsheet();
+
+    // Bitácora: casos con primera instancia registrada
+    const conInstancia = {};
+    leerHoja_(libro, HOJAS.gestion_reclamos).forEach(f => {
+      let ents = [];
+      try { ents = JSON.parse(f.bitacora || '[]'); } catch (e) { ents = []; }
+      if (ents.some(e => /^(derivacion|gestion|cierre|contacto|intento|derivado|en_solucion|solucionado|cerrado)$/.test(e.a))) conInstancia[f.clave] = true;
+    });
+    // Ventas: gestiones del reporte de motivos, por operación
+    const ventasGestionadas = {};
+    leerHoja_(libro, HOJAS.tipologias_ventas).forEach(f => {
+      if (/Fecha:\s*\d/.test(f.descResolucion || '') || String(f.estadoResolucion || '').trim()) ventasGestionadas[String(f.orden).replace(/^0+/, '')] = true;
+    });
+
+    const pendientes = [];
+    [['postventa', HOJAS.encuestas], ['ventas', HOJAS.encuestas_ventas]].forEach(([area, hoja]) => {
+      leerHoja_(libro, hoja).forEach(r => {
+        if (String(r.estado || '').trim().toUpperCase() !== 'COMPLETADA' || r.csat === '' || r.csat === '5') return;
+        if (marcas.length && marcas.indexOf(String(r.marca).toUpperCase()) < 0) return;
+        const carga = r.fechaCargaStr || r.fechaEncuestaStr;
+        if (!carga || carga < desde) return;
+        const clave = [area, r.marca, r.orden, r.dominio || r.chasis, r.fechaStr].join('|');
+        if (conInstancia[clave]) return;
+        if (area === 'ventas' && ventasGestionadas[String(r.orden).replace(/^0+/, '')]) return;
+        const vence = vence_(carga);
+        pendientes.push({ clave, area, marca: r.marca, cliente: r.cliente, orden: r.orden, taller: r.taller, asesor: r.asesor,
+          puntaje: r.csat, comentario: r.comentario, carga, vence, estado: hoy > vence ? 'Vencido' : hoy === vence ? 'Vence hoy' : 'A tiempo' });
+      });
+    });
+
+    // Reclamos ya avisados (hoja oculta "Avisos")
+    let avisos = libro.getSheetByName('Avisos');
+    if (!avisos) { avisos = libro.insertSheet('Avisos'); avisos.hideSheet(); }
+    const avisados = {};
+    if (avisos.getLastRow() > 0) avisos.getRange(1, 1, avisos.getLastRow(), 1).getValues().forEach(f => { avisados[f[0]] = true; });
+    const nuevos = pendientes.filter(p => !avisados[p.clave]);
+
+    // Resumen diario: primera revisión desde las 9 en día hábil, si hay vencidos o que vencen hoy
+    const hora = Number(Utilities.formatDate(new Date(), ZONA, 'H'));
+    const urgentes = pendientes.filter(p => p.estado !== 'A tiempo');
+    const tocaResumen = esHabil_(hoy) && hora >= 9 && (cfg.alertasEstado || {}).resumen !== hoy && urgentes.length > 0;
+
+    let enviado = false;
+    if (destinatarios.length && (nuevos.length || tocaResumen)) {
+      const asunto = nuevos.length
+        ? '🔔 ' + nuevos.length + ' reclamo' + (nuevos.length === 1 ? '' : 's') + ' nuevo' + (nuevos.length === 1 ? '' : 's') + ' sin primera instancia'
+        : '⏰ Reclamos: ' + urgentes.filter(p => p.estado === 'Vencido').length + ' vencidos y ' + urgentes.filter(p => p.estado === 'Vence hoy').length + ' vencen hoy sin primera instancia';
+      MailApp.sendEmail({ to: destinatarios.join(','), subject: asunto, htmlBody: mailAlerta_(nuevos, pendientes, hoy) });
+      enviado = true;
+    }
+    // Se guardan como avisados los pendientes actuales (los que ya tienen instancia salen de la lista)
+    avisos.clear();
+    if (pendientes.length) avisos.getRange(1, 1, pendientes.length, 1).setValues(pendientes.map(p => [p.clave]));
+    const estado = { ultima: new Date().toISOString(), pendientes: pendientes.length };
+    if (enviado) estado.enviado = new Date().toISOString();
+    if (enviado && tocaResumen) estado.resumen = hoy;
+    if (!destinatarios.length) estado.aviso = 'Sin destinatarios: cargalos en el tablero (Gestión de reclamos → ⚙️).';
+    else estado.aviso = '';
+    guardarEstadoAlertas_(estado);
+    return { pendientes: pendientes.length, enviado: enviado };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function mailAlerta_(nuevos, pendientes, hoy) {
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const corta = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) : '';
+  const color = { 'Vencido': '#c0392b', 'Vence hoy': '#d35400', 'A tiempo': '#1f4e79' };
+  const orden = { 'Vencido': 0, 'Vence hoy': 1, 'A tiempo': 2 };
+  const vw = p => String(p.marca).toUpperCase() === 'VOLKSWAGEN' ? 0 : 1;
+  const tabla = (lista, titulo) => !lista.length ? '' : '<h3 style="font-family:Arial;color:#1f4e79;margin:18px 0 6px">' + titulo + '</h3>' +
+    '<table cellpadding="6" style="border-collapse:collapse;font-family:Arial;font-size:13px"><tr style="background:#1f4e79;color:#fff">' +
+    '<th align="left">Plazo</th><th>Carga</th><th>Vence</th><th align="left">Área</th><th align="left">Marca</th><th align="left">Cliente</th><th align="left">Orden / operación</th>' +
+    '<th align="left">Taller / sucursal</th><th>Puntaje</th><th align="left">Comentario</th></tr>' +
+    lista.slice().sort((a, b) => orden[a.estado] - orden[b.estado] || vw(a) - vw(b) || a.carga.localeCompare(b.carga)).slice(0, 60).map((p, i) =>
+      '<tr style="background:' + (i % 2 ? '#fff' : '#eef4fb') + '"><td style="color:' + color[p.estado] + ';font-weight:bold">' + p.estado + '</td>' +
+      '<td>' + corta(p.carga) + '</td><td>' + corta(p.vence) + '</td><td>' + (p.area === 'ventas' ? 'Ventas' : 'Postventa') + '</td><td>' + esc(p.marca) + '</td>' +
+      '<td>' + esc(p.cliente) + '</td><td>' + esc(p.orden) + '</td><td>' + esc(p.taller) + '</td><td align="center">' + esc(p.puntaje) + '</td>' +
+      '<td>' + esc(String(p.comentario || '').slice(0, 120)) + '</td></tr>').join('') +
+    (lista.length > 60 ? '<tr><td colspan="10">… y ' + (lista.length - 60) + ' más en el tablero.</td></tr>' : '') + '</table>';
+  const n = k => pendientes.filter(p => p.estado === k).length;
+  return '<div style="font-family:Arial;font-size:14px;color:#1b1b1b">' +
+    '<p><strong>Reclamos que esperan la primera instancia (derivación o gestión).</strong> Plazo: 24 horas hábiles desde la carga del reclamo.</p>' +
+    '<p>🔴 ' + n('Vencido') + ' vencidos · 🟠 ' + n('Vence hoy') + ' vencen hoy · 🔵 ' + n('A tiempo') + ' a tiempo</p>' +
+    tabla(nuevos, 'Nuevos') + tabla(pendientes.filter(p => p.estado !== 'A tiempo' && nuevos.indexOf(p) < 0), 'Vencidos y que vencen hoy') +
+    '<p style="margin-top:18px"><a href="' + TABLERO_URL + '" style="background:#1f4e79;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none">Abrir el tablero</a> → solapa Gestión de reclamos.</p>' +
+    '<p style="color:#777;font-size:12px">Aviso automático del Tablero CX (' + hoy + '). Para cambiar los destinatarios: Gestión de reclamos → ⚙️ en el tablero.</p></div>';
 }

@@ -361,6 +361,7 @@ function despuesDeCargarDatos() {
     applyFilters();
     renderCruce();
     vhInvalidar();
+    renderAlertaReclamos();
 }
 
 // Descarga en Excel lo que está filtrado: una hoja por base cargada
