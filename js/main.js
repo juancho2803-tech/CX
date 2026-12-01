@@ -11,6 +11,7 @@ const TAB_VERBATIMS = 9;
 const TAB_EVOLUCION = 3;
 const TAB_PRODUCTIVIDAD = 11;
 const TAB_CIRCUITO = 12;
+const TAB_GESTION_RECLAMOS = 13;
 
 function switchTab(i) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
@@ -24,6 +25,7 @@ function switchTab(i) {
     if (i === TAB_EVOLUCION) renderEvolucion();
     if (i === TAB_PRODUCTIVIDAD) renderProductividad();
     if (i === TAB_CIRCUITO) renderCircuito();
+    if (i === TAB_GESTION_RECLAMOS) renderGestionReclamos();
 }
 
 const FILTROS_MULTIPLES = ['marcaFilter', 'tallerFilter', 'canalFilter', 'tipologiaFilter'];

@@ -19,7 +19,8 @@
  */
 
 const HOJAS = { encuestas: 'Encuestas', tipologias: 'Tipologias', pasos: 'Pasos',
-  encuestas_ventas: 'Encuestas Ventas', tipologias_ventas: 'Tipologias Ventas', circuito_ventas: 'Circuito Ventas' };
+  encuestas_ventas: 'Encuestas Ventas', tipologias_ventas: 'Tipologias Ventas', circuito_ventas: 'Circuito Ventas',
+  gestion_reclamos: 'Gestion Reclamos' };
 const HOJA_INFO = 'Info';
 // Registro único de cada base (mismos criterios que el tablero). En tipologías la unidad es la orden:
 // las filas nuevas de una orden reemplazan a todas las anteriores de esa orden.
@@ -27,7 +28,9 @@ const CLAVES = {
   encuestas: c => [c.marca, c.orden, c.dominio || c.chasis, c.fechaStr].join('|'),
   pasos: c => [c.marca, c.orden].join('|'),
   circuito: c => [c.chasis, c.operacion].join('|'),
-  tipologias: c => c.orden || [c.cliente, c.fechaStr].join('|')
+  tipologias: c => c.orden || [c.cliente, c.fechaStr].join('|'),
+  // Gestión de reclamos: una fila por caso con su bitácora (JSON); si el caso ya estaba, se unen las acciones
+  gestion_reclamos: c => c.clave
 };
 const MAX_FILAS_POR_PEDIDO = 5000;
 
@@ -169,13 +172,30 @@ function unirConGuardadas_(base, hoja, vieja) {
   const clave = CLAVES[base.replace('_ventas', '')];
   const campos = hoja.getRange(1, 1, 1, hoja.getLastColumn()).getDisplayValues()[0];
   const objeto = (cab, fila) => { const o = {}; cab.forEach((c, i) => { o[c] = fila[i]; }); return o; };
-  const nuevas = new Set(hoja.getRange(2, 1, hoja.getLastRow() - 1, campos.length).getDisplayValues().map(f => clave(objeto(campos, f))));
+  const llegadas = hoja.getRange(2, 1, hoja.getLastRow() - 1, campos.length).getDisplayValues();
+  const fila = {};
+  llegadas.forEach((f, i) => { fila[clave(objeto(campos, f))] = i; });
   const cabVieja = vieja.getRange(1, 1, 1, vieja.getLastColumn()).getDisplayValues()[0];
   const guardadas = vieja.getRange(2, 1, vieja.getLastRow() - 1, cabVieja.length).getDisplayValues();
   const quedan = [];
+  const iBit = campos.indexOf('bitacora');
   guardadas.forEach(f => {
     const o = objeto(cabVieja, f);
-    if (!nuevas.has(clave(o))) quedan.push(campos.map(c => o[c] == null ? '' : o[c]));
+    const k = clave(o);
+    if (!(k in fila)) { quedan.push(campos.map(c => o[c] == null ? '' : o[c])); return; }
+    // Gestión de reclamos: el caso llegó de nuevo; se suman las acciones que ya estaban (por id) para no perder
+    // lo que otra persona registró en el mismo caso
+    if (iBit >= 0 && o.bitacora) {
+      const celda = hoja.getRange(2 + fila[k], iBit + 1);
+      let nuevas = [], previas = [];
+      try { nuevas = JSON.parse(llegadas[fila[k]][iBit] || '[]'); } catch (e) { nuevas = []; }
+      try { previas = JSON.parse(o.bitacora || '[]'); } catch (e) { previas = []; }
+      const ids = {};
+      nuevas.forEach(x => { ids[x.id] = true; });
+      previas.forEach(x => { if (!ids[x.id]) nuevas.push(x); });
+      nuevas.sort((a, b) => String(a.f).localeCompare(String(b.f)));
+      celda.setValue(JSON.stringify(nuevas));
+    }
   });
   for (let i = 0; i < quedan.length; i += 5000) {
     const lote = quedan.slice(i, i + 5000);

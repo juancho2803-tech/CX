@@ -596,3 +596,45 @@ body.dm-abierto { overflow: hidden; }
 .gestion .g-asig-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.6rem; margin: 0.6rem 0; }
 .gestion .g-asig-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: var(--text-secondary); }
 .gestion .g-asig-grid input { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; }
+
+/* Gestión de reclamos */
+.gr-premisa { background: rgba(24,95,165,0.06); border-left: 3px solid var(--primary); padding: 0.6rem 0.8rem; border-radius: 6px; line-height: 1.5; }
+.gr-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.gr-rojo { background: #fde2e2; color: #a11d1d; }
+.gr-naranja { background: #ffe6cc; color: #9a4a00; }
+.gr-azul { background: #e2ecf8; color: #1f4e79; }
+.gr-ambar { background: #fff2cc; color: #7a5a00; }
+.gr-verde { background: #dcf2e3; color: #1e6b33; }
+.gr-gris { background: #eceff3; color: #5b6573; }
+.gr-tabla-res tr.gr-vw td { background: rgba(24,95,165,0.08); }
+.gr-filtros { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.7rem; }
+.gr-filtros select, .gr-filtros input { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; background: var(--bg-primary); }
+.gr-filtros input { flex: 1; min-width: 200px; }
+.gr-bandeja td { white-space: nowrap; }
+.gr-bandeja td.gr-motivo { white-space: normal; min-width: 180px; max-width: 280px; }
+.gr-fila { cursor: pointer; }
+.gr-fila:hover td { background: rgba(24,95,165,0.07); }
+.gr-config summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+.gr-desde { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.gr-desde input { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; }
+.gr-caso { width: min(900px, 100%); }
+.gr-caso-cuerpo { overflow-y: auto; padding-right: 4px; }
+.gr-datos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.5rem 1rem; margin: 0.4rem 0 0.8rem; }
+.gr-datos div { display: flex; flex-direction: column; font-size: 12px; }
+.gr-datos span { color: var(--text-secondary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+.gr-coment { font-size: 13px; line-height: 1.5; background: var(--bg-secondary); padding: 0.6rem 0.8rem; border-radius: 8px; }
+.gr-sub { margin: 1rem 0 0.4rem; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
+.gr-bitacora { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--border-color); }
+.gr-bitacora li { position: relative; padding: 0.3rem 0 0.6rem 1rem; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.gr-bitacora li::before { content: ''; position: absolute; left: -6px; top: 0.55rem; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+.gr-bitacora li.gr-vacia::before { background: var(--border-color); }
+.gr-bit-fecha { font-weight: 700; }
+.gr-bit-acc { color: var(--primary); font-weight: 600; }
+.gr-bit-quien { color: var(--text-secondary); }
+.gr-bit-nota { flex-basis: 100%; color: var(--text-primary); white-space: pre-wrap; }
+.gr-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.6rem; }
+.gr-form label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: var(--text-secondary); }
+.gr-form select, .gr-form input, .gr-form textarea { height: 36px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; font-family: inherit; color: var(--text-primary); background: var(--bg-primary); }
+.gr-form textarea { height: auto; padding: 8px; resize: vertical; }
+.gr-form .gr-nota { grid-column: 1 / -1; }
+.gr-form-pie { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }

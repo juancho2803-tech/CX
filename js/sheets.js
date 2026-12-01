@@ -10,19 +10,19 @@
 
 const SHEETS_CAMPOS = {
     encuestas: ['marca', 'cliente', 'dominio', 'orden', 'asesor', 'taller', 'modelo', 'tipoOrden', 'chasis', 'estado',
-        'comentario', 'csat', 'nps', 'recomienda', 'recomiendaRaw', 'fechaStr', 'analista'],
+        'comentario', 'csat', 'nps', 'recomienda', 'recomiendaRaw', 'fechaStr', 'analista', 'fechaEncuestaStr'],
     tipologias: ['marca', 'cliente', 'tipologia', 'subtipologia', 'comentario', 'orden', 'asesor', 'fechaStr', 'interno'],
     pasos: ['marca', 'orden', 'asesor', 'tipoOrden', 'estadoOrden', 'cliente', 'patente', 'chasis', 'km', 'modelo',
         'fechaStr', 'fechaFacturaStr', 'diasTaller', 'tareas', 'repuestoPedido', 'tecnicos', 'horasFacturadas'],
 };
 // Ventas usa los mismos campos que Postventa, en pestañas propias; el circuito 0km es solo de Ventas
 SHEETS_CAMPOS.encuestas_ventas = SHEETS_CAMPOS.encuestas;
-SHEETS_CAMPOS.tipologias_ventas = [...SHEETS_CAMPOS.tipologias, 'tallerPropio'];
+SHEETS_CAMPOS.tipologias_ventas = [...SHEETS_CAMPOS.tipologias, 'tallerPropio', 'estadoResolucion', 'descResolucion'];
 SHEETS_CAMPOS.circuito_ventas = ['marca', 'chasis', 'interno', 'modelo', 'canal', 'tipoOperacion', 'operacion', 'vendedor', 'sucursal', 'cliente',
     'dominio', 'credito', 'averia', 'descAveria', 'repasos', 'lavados', 'ultimoEstado', 'estadoEncuesta', 'satisfaccion', 'recomienda',
     ...CIRCUITO_FECHAS.map(([k]) => 'f_' + k)];
 const SHEETS_NOMBRES = { encuestas: 'Encuestas', tipologias: 'Tipologías', pasos: 'Pasos por taller',
-    encuestas_ventas: 'Ventas · Encuestas', tipologias_ventas: 'Ventas · Tipologías', circuito_ventas: 'Ventas · Circuito 0km' };
+    encuestas_ventas: 'Ventas · Encuestas', tipologias_ventas: 'Ventas · Tipologías', circuito_ventas: 'Ventas · Circuito 0km', gestion_reclamos: 'Gestión de reclamos' };
 // Base de la hoja según tipo de archivo y área: 'encuestas' (Postventa) o 'encuestas_ventas'
 const baseSheets = (tipo, area) => area === 'ventas' ? tipo + '_ventas' : tipo;
 const areaDeBase = base => base.endsWith('_ventas') ? 'ventas' : 'postventa';
@@ -266,6 +266,7 @@ async function _sheetsLeerYUnir() {
         sheetsMostrar('Conectando con Google Sheets…', 'trabajando');
         const info = await sheetsPedir(cfg, { accion: 'info' });
         await sheetsLeerConfigCompartida(cfg);
+        await grLeerDeHoja(cfg, info);   // bitácora de gestión de reclamos (compartida)
         const cargadas = [], conLocales = [];
         for (const base of Object.keys(SHEETS_CAMPOS)) {
             const guardadas = info.bases[base] && info.bases[base].total ? await sheetsCargarBase(cfg, base) : [];

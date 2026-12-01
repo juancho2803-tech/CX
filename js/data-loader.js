@@ -23,6 +23,10 @@ function processData(data) {
             // Motivos de reclamos de ventas: varias tipologías en una celda, separadas por coma.
             // Sin tipología: si el cliente puso 5 es "Cliente sin Reclamo"; si no, quedó "Sin tipificar".
             const tips = arreglarTexto(r.Tipologias).split(',').map(t => t.trim()).filter(Boolean);
+            // Gestión del reclamo registrada en el reporte (Finalizado / Derivado y "Fecha: … - Usuario: … - Observacion: …")
+            base.estadoResolucion = arreglarTexto(String(r['Estado Resulucion'] || r['Estado Resolucion'] || '').trim());
+            const desc = arreglarTexto(String(r['Descripcion Estado Resolucion'] || '').trim());
+            base.descResolucion = /^none$/i.test(desc) ? '' : desc;
             const res = parseInt(r['Resultado Encuesta']);
             if (!tips.length) tips.push(res === 5 ? 'Cliente sin Reclamo' : 'Sin tipificar');
             [...new Set(tips)].forEach(t => filas.push({ ...base, tipologia: t, subtipologia: '' }));
@@ -63,6 +67,8 @@ function processSurvey(data) {
             recomiendaRaw: (String(r['Recomendacion Conces.'] || '').trim() || String(r['Resultado Preg. Nps Ford'] || '').trim()),
             fecha: fecha,
             fechaStr: fecha ? fecha.toISOString().split('T')[0] : '',
+            // Fecha en que se hizo la encuesta: es cuando se detecta el reclamo (arranca el plazo de gestión)
+            fechaEncuestaStr: (d => d ? d.toISOString().split('T')[0] : '')(parseDate(r['Fecha Encuesta'])),
             mes: fecha ? `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}` : ''
         };
     }).filter(r => r.marca !== 'Sin marca');

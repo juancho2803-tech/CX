@@ -76,3 +76,7 @@ La hoja funciona como historial. Cada vez que se sube un reporte, el tablero lee
 - **Datos de otros:** cada 3 minutos (y al volver a la pestaña) el tablero revisa si alguien guardó algo nuevo y muestra **Actualizar**.
 - **Configuración compartida:** la asignación de ejecutivo por marca del informe de productividad se guarda en el script (Propiedades del script → CONFIG) y la ven todos.
 - Al actualizar el código del script: Implementar → Administrar implementaciones → ✏️ → Versión: **Nueva versión** → Implementar (así la URL no cambia).
+
+## Gestión de reclamos
+
+La pestaña **Gestion Reclamos** guarda la bitácora de cada caso (una fila por caso, con las acciones en formato JSON). El script la crea sola la primera vez que alguien registra una acción. Si dos personas registran acciones en el mismo caso, se suman las dos. "Seguimiento desde" se guarda en la configuración compartida (Propiedades del script → CONFIG).

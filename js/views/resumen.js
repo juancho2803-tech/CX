@@ -151,5 +151,6 @@ function updateCharts() {
     if (document.getElementById('tab8')?.classList.contains('active')) renderServicioGarantia();
     if (document.getElementById('tab9')?.classList.contains('active')) renderVerbatims();
     if (document.getElementById('tab11')?.classList.contains('active')) renderProductividad();
+    if (document.getElementById('tab13')?.classList.contains('active')) renderGestionReclamos();
     if (document.getElementById('tab12')?.classList.contains('active')) renderCircuito();
 }

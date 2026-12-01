@@ -14,6 +14,13 @@
 - **Control de productividad de encuestas** en la solapa Productividad, con el formato del informe de gestión: ejecutivo × marca × unidad de negocio (en Ventas, el canal; en Postventa, Servicios), productividad = completadas ÷ asignadas, brecha al 75% y estado (OK, A REVISAR desde 50%, CRÍTICO), resumen por persona e indicador general. El ejecutivo se asigna por marca y se edita en pantalla. Se descarga en Excel.
 - La solapa **Productividad de encuestas** muestra Ventas y Postventa juntas en las dos áreas (marca y fechas filtran ambas; sucursal o taller y canal, solo su área).
 
+### Gestión de reclamos (trazabilidad)
+- Solapa **🛎️ Gestión de reclamos** en Ventas y Postventa: cada encuesta completada con puntaje distinto de 5 abre un caso con plazo de **24 horas hábiles** (hasta el final del día hábil siguiente a la encuesta; sin sábados, domingos ni feriados nacionales 2026). La solución se mide aparte.
+- Semáforo por caso, cumplimiento del plazo por marca (Volkswagen primero y la bandeja arranca en VW), por taller o sucursal y por responsable; mediana de días hábiles a la 1ª gestión y a la solución.
+- Ficha del caso con bitácora: cada acción (contacto, intento, derivación, solución en curso, solucionado, cerrado, nota) con fecha y hora, quién la registra, responsable y nota. Se guarda en la pestaña "Gestion Reclamos" de la hoja y se comparte; si dos personas registran en el mismo caso, se suman las dos acciones.
+- Ventas: se leen "Estado Resolución" y las gestiones de "Descripción Estado Resolución" del reporte de motivos. Se lee también la fecha de la encuesta en las dos áreas.
+- "Seguimiento desde": los casos anteriores sin gestión registrada no cuentan como vencidos.
+
 ### Reclamos más claros
 - El bloque de reclamos explica de dónde sale cada número: de las encuestas completadas con puntaje distinto de 5, cuántas tienen motivo cargado en el detalle y cuántas no (cargadas como "Cliente sin Reclamo", sin tipificar o fuera del detalle), y cuántas pusieron 5 pero dejaron un motivo de reclamo. Cada tarjeta abre la lista.
 - **% Reclamos** cuenta solo encuestas completadas (antes sumaba puntajes de otros estados, como encuesta presencial).
