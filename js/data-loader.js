@@ -362,6 +362,16 @@ function despuesDeCargarDatos() {
     renderCruce();
     vhInvalidar();
     renderAlertaReclamos();
+    estadoCarga(true);
+}
+
+// Con datos cargados, la zona para subir archivos se pliega a una línea (botón "Cargar reportes")
+function estadoCarga(cerrar) {
+    const hay = surveyData.length + originalData.length + pasosData.length + circuitoData.length > 0;
+    document.body.classList.toggle('con-datos', hay);
+    if (cerrar) document.body.classList.remove('carga-abierta');
+    const b = document.getElementById('cargaToggle');
+    if (b) b.setAttribute('aria-expanded', String(document.body.classList.contains('carga-abierta') || !hay));
 }
 
 // Descarga en Excel lo que está filtrado: una hoja por base cargada

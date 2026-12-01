@@ -13,6 +13,23 @@ const TAB_PRODUCTIVIDAD = 11;
 const TAB_CIRCUITO = 12;
 const TAB_GESTION_RECLAMOS = 13;
 
+// Gráficos con la tipografía y los grises del tema (css/tema.css)
+if (window.Chart) {
+    Chart.defaults.font.family = "'Barlow', system-ui, sans-serif";
+    Chart.defaults.font.size = 12;
+    Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--gris').trim() || '#5B6577';
+    Chart.defaults.borderColor = 'rgba(91, 101, 119, 0.14)';
+}
+
+// Botón "Cargar reportes": abre o cierra la zona para subir archivos
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('cargaToggle')?.addEventListener('click', () => {
+        document.body.classList.toggle('carga-abierta');
+        estadoCarga(false);
+        if (document.body.classList.contains('carga-abierta')) document.getElementById('uploadBox')?.scrollIntoView({ block: 'nearest' });
+    });
+});
+
 function switchTab(i) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));

@@ -9,6 +9,7 @@
     <script src="vendor/papaparse.min.js"></script>
     <script src="vendor/xlsx.full.min.js"></script>
     <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/tema.css">
 </head>
 <body>
 <!-- Al abrir: elegir el área (Postventa o Ventas) antes de cargar bases. Ver js/areas.js -->
@@ -35,7 +36,7 @@
 
 <div class="header">
     <div class="app-container">
-        <h1>📊 Tablero CX</h1>
+        <h1>Tablero CX</h1>
         <p style="color: var(--text-secondary); font-size: 12px;" id="headerSub">Encuestas, reclamos por tipología y etapa y verbatims</p>
     </div>
 </div>
@@ -94,7 +95,8 @@
     <main class="contenido">
     <div id="grAlerta" class="gr-alerta" hidden role="status" aria-live="polite"></div>
     <div class="chart-card vh-ficha" id="vhFichaCard" hidden></div>
-    <div class="controls-section">
+    <div class="controls-section carga">
+        <button type="button" class="carga-toggle" id="cargaToggle" aria-controls="uploadBox" aria-expanded="false">Cargar reportes</button>
         <div class="upload-row">
             <label class="upload-box" id="uploadBox" for="fileInput">
                 <span class="upload-icon" aria-hidden="true">📁</span>
@@ -114,22 +116,25 @@
     </div>
 
 
-    <div class="stats-grid" id="statsGrid"></div>
-    <div class="chart-card encuestas-detalle" id="encuestasDetalle" hidden></div>
-
     <div class="tabs">
-        <button class="tab-btn active" data-tab="0">📊 Tipologías</button>
-        <button class="tab-btn" data-tab="3">📈 Evolución y marcas</button>
-        <button class="tab-btn" data-tab="6">🔗 Encuestas vs Reclamos</button>
-        <button class="tab-btn" data-tab="7" data-texto-ventas="👤 Por Vendedor">👤 Por Asesor</button>
-        <button class="tab-btn" data-tab="8" data-area-solo="postventa">🛠️ Servicio vs Garantía</button>
-        <button class="tab-btn" data-tab="9">🔎 Análisis de verbatims</button>
-        <button class="tab-btn" data-tab="13">🛎️ Gestión de reclamos</button>
-        <button class="tab-btn" data-tab="11">📞 Productividad de encuestas</button>
-        <button class="tab-btn" data-tab="12" data-area-solo="ventas">⏱️ Circuito 0km</button>
+        <button class="tab-btn active" data-tab="20">Resumen</button>
+        <button class="tab-btn" data-tab="13">Gestión de reclamos</button>
+        <button class="tab-btn" data-tab="0">Tipologías</button>
+        <button class="tab-btn" data-tab="3">Evolución y marcas</button>
+        <button class="tab-btn" data-tab="6">Encuestas vs reclamos</button>
+        <button class="tab-btn" data-tab="7" data-texto-ventas="Por vendedor">Por asesor</button>
+        <button class="tab-btn" data-tab="8" data-area-solo="postventa">Servicio vs garantía</button>
+        <button class="tab-btn" data-tab="9">Verbatims</button>
+        <button class="tab-btn" data-tab="11">Productividad</button>
+        <button class="tab-btn" data-tab="12" data-area-solo="ventas">Circuito 0km</button>
     </div>
 
-    <div class="tab-content active" id="tab0">
+    <div class="tab-content active" id="tab20">
+        <div class="stats-grid" id="statsGrid"></div>
+        <div class="chart-card encuestas-detalle" id="encuestasDetalle" hidden></div>
+    </div>
+
+    <div class="tab-content" id="tab0">
         <div style="background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem; margin-bottom: 1rem;">
             <label style="font-weight: 600; font-size: 12px;">Seleccionar tipología para ver subtipologías</label>
             <select id="tipologiaDetailSelect" style="margin-top: 0.5rem; width: 100%;"></select>

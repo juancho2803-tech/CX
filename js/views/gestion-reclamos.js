@@ -287,10 +287,10 @@ function renderGestionReclamos() {
     const resB = grResumen(bandeja);
 
     cont.innerHTML = `
-        <p class="cruce-nota gr-premisa">🛎️ <strong>Trazabilidad del reclamo:</strong> carga → derivación → gestión → cierre.
-            Cada encuesta completada con puntaje distinto de 5 es un caso. La base es la <strong>carga del reclamo</strong> (fecha en que la encuesta quedó completada);
-            hay <strong>24 horas hábiles</strong> para gestionarlo (hasta el final del día hábil siguiente, sin fines de semana ni feriados). El cierre puede demorar más y se mide aparte.
-            Clic en un caso para derivarlo, registrar la gestión o cerrarlo: queda quién, cuándo y las observaciones${sheetsConfig() ? ', compartido en la hoja de Google' : ' (en este navegador: conectá Google Sheets para compartirlo)'}.</p>
+        <details class="gr-premisa"><summary><strong>Plazo: 24 horas hábiles desde la carga del reclamo</strong> para la primera instancia (derivación o gestión).</summary>
+            <p>Cada encuesta completada con puntaje distinto de 5 es un caso, con cuatro etapas: carga, derivación, gestión y cierre. La base es la carga del reclamo
+            (fecha en que la encuesta quedó completada) y el plazo vence al terminar el día hábil siguiente, sin fines de semana ni feriados. El cierre puede demorar más y se mide aparte.
+            Hacé clic en un caso para derivarlo, registrar la gestión o cerrarlo: queda quién, cuándo y las observaciones${sheetsConfig() ? ', compartido en la hoja de Google' : ' (en este navegador: conectá Google Sheets para compartirlo)'}.</p></details>
         <div class="kpi-row" style="margin-bottom:1rem;">
             ${tarjeta('Reclamos cargados', fmt(tot.total), `${fmt(tot.hot)} con puntaje 1 a 3 · ${fmt(tot.reinc)} reincidentes`)}
             ${tarjeta('Vencidos sin gestión', fmt(tot.vencidos), 'pasaron las 24 hs hábiles', tot.vencidos ? 'var(--danger)' : 'var(--success)')}

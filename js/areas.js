@@ -53,6 +53,7 @@ function enArea(area, fn) {
 }
 
 function aplicarTextosArea() {
+    if (typeof estadoCarga === 'function') estadoCarga(false);
     if (typeof renderAlertaReclamos === 'function') setTimeout(renderAlertaReclamos, 0);
     document.body.dataset.area = areaActual;
     document.querySelectorAll('[data-area-solo]').forEach(el => { el.hidden = el.dataset.areaSolo !== areaActual; });

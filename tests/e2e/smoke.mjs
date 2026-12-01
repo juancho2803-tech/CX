@@ -19,39 +19,44 @@ await page.route(/^https?:\/\//, route => { errores.push('pedido externo: ' + ro
 
 try {
   await page.goto('file://' + path.join(ROOT, 'index.html'));
-  await page.waitForFunction('originalData.length > 0'); // datos de ejemplo integrados
+  // Pantalla de inicio: elegir el área
+  await page.click('[data-elegir="postventa"]');
   await page.setInputFiles('#fileInput', CSV);
   await page.waitForFunction('surveyData.length === 60 && originalData.length === 33');
 
+  // Resumen (primera solapa)
   const kpis = await page.locator('#statsGrid').innerText();
-  for (const esperado of [/ENCUESTAS GENERADAS\s+60/i, /COMPLETADAS\s+44\s+73% completadas/i, /LVS ⭐\s+4\.23/i, /PUNTUACIÓN 4\s+4\b/i])
+  for (const esperado of [/Encuestas generadas\s+60/i, /44\s+Completada\s+73%/i, /LVS ⭐\s+4\.23/i, /Puntuación 4\s+4\b/i, /% Reclamos \(≠5\)\s+36%\s+16 de 44 completadas/i])
     assert.match(kpis, esperado);
 
-  const solapas = await page.locator('.tab-btn').count();
-  assert.equal(solapas, 8);
-  for (let i = 0; i < solapas; i++) {
-    await page.locator('.tab-btn').nth(i).click();
+  // Todas las solapas visibles del área tienen contenido
+  const solapas = await page.$$eval('.tab-btn', bs => bs.filter(b => b.offsetParent).map(b => b.dataset.tab));
+  assert.ok(solapas.length >= 9, 'deben verse las solapas de Postventa');
+  for (const n of solapas) {
+    await page.click(`.tab-btn[data-tab="${n}"]`);
     await page.waitForTimeout(200);
-    const texto = await page.locator('#tab' + i).innerText();
-    assert.ok(texto.trim().length > 0, `la solapa ${i} quedó vacía`);
+    const texto = await page.locator('#tab' + n).innerText();
+    assert.ok(texto.trim().length > 0, `la solapa ${n} quedó vacía`);
   }
 
-  // Filtro por taller
-  await page.locator('.tab-btn').nth(0).click();
-  await page.selectOption('#tallerFilter', ['TALLER VW CENTRO']);
-  await page.click('#applyBtn');
+  // Filtro por taller (se aplica al elegir)
+  await page.evaluate(() => {
+    const s = document.getElementById('tallerFilter');
+    [...s.options].forEach(o => { o.selected = o.value === 'TALLER VW CENTRO'; });
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   await page.waitForTimeout(300);
   const filtradas = await page.evaluate('filteredSurvey().length');
   assert.ok(filtradas > 0 && filtradas < 60, 'el filtro de taller debe reducir las encuestas');
 
   // Coaching ordenado por LVS ascendente
-  await page.locator('.tab-btn').nth(7).click();
+  await page.click('.tab-btn[data-tab="7"]');
   await page.waitForTimeout(300);
   const lvs = await page.$$eval('#coachingTable tbody tr td:nth-child(2) strong', els => els.map(e => parseFloat(e.textContent)));
   assert.deepEqual(lvs, [...lvs].sort((a, b) => a - b), 'coaching debe ordenarse por LVS ascendente');
 
   assert.deepEqual(errores, [], 'no debe haber errores en consola');
-  console.log(`✓ Prueba de humo OK: ${solapas} solapas, KPIs correctos, filtro de taller y orden por LVS verificados`);
+  console.log(`✓ Prueba de humo OK: ${solapas.length} solapas, KPIs correctos, filtro de taller y orden por LVS verificados`);
 } finally {
   await browser.close();
 }

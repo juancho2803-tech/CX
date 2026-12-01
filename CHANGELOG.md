@@ -2,6 +2,11 @@
 
 ## 2.0.0 — 2026-11-26
 
+### Nuevo diseño
+- Estética de tablero de concesionario: columna lateral oscura tipo panel de instrumentos con un acento ámbar (luz testigo) para el área elegida, los filtros activos y la solapa abierta; tipografía Barlow y Barlow Semi Condensed (incluidas en `vendor/fonts`, sin servicios externos), números con cifras tabulares, más aire entre bloques y etiquetas sin mayúsculas.
+- Menos información junta: el resumen pasa a la solapa **Resumen** (la primera); la carga de reportes queda en una línea de estado con el botón **Cargar reportes**; las solapas quedan fijas arriba, sin emojis; la explicación de la gestión de reclamos se despliega con "Cómo se mide".
+- Gráficos con la tipografía y los grises del tema. Prueba de humo en navegador actualizada al tablero actual.
+
 ### Áreas Postventa y Ventas
 - **Pantalla de inicio para elegir el área** (Postventa o Ventas) antes de cargar bases; después se cambia con los botones de arriba. Cada área tiene sus propias bases, filtros y solapas.
 - **Ventas:** se cargan el Control de Encuestas, los Motivos de Reclamos y el Circuito Integral 0km. En los motivos se separan las tipologías que vienen juntas, se arreglan los acentos mal codificados y se reacomodan las filas cuyo comentario quedó corrido a otras columnas. Del circuito no se leen DNI, domicilio, teléfonos, email ni fecha de nacimiento.
