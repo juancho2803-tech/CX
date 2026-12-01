@@ -705,3 +705,19 @@ body.dm-abierto { overflow: hidden; }
 .gr-alertas-campo input { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 13px; }
 .gr-alertas-marca { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 0.4rem 0 0.7rem; align-items: center; }
 .gr-alertas-marca > span { color: var(--text-secondary); font-size: 12px; }
+/* Módulo oculto de administración */
+.gr-admin { border: 1px dashed #b3261e; border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0.8rem 0; background: #fffafa; }
+.gr-admin summary { cursor: pointer; font-weight: 700; color: #b3261e; }
+.gr-admin-fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0.6rem 0; }
+.gr-admin-fila label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: var(--text-secondary); }
+.gr-admin input[type=date], .gr-admin input[type=datetime-local] { height: 32px; padding: 0 6px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 12.5px; }
+.gr-admin-tabla td { vertical-align: middle; }
+.gr-admin-btns { display: flex; gap: 6px; }
+.gr-admin-btns button, .gr-admin-fila button { height: 32px; font-size: 12px; }
+.gr-admin-peligro { color: #b3261e; border-color: #e3a29c; }
+.gr-auditoria li::before { background: #b3261e; }
+.gr-anulado { background: #f3e5e5; color: #8a2a2a; text-decoration: line-through; }
+.gr-admin-barra { position: fixed; left: 12px; bottom: 12px; z-index: 2500; background: #b3261e; color: #fff; border-radius: 999px; padding: 6px 8px 6px 14px;
+    font-size: 12.5px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,0.25); display: flex; align-items: center; gap: 8px; }
+.gr-admin-barra button { background: #fff; color: #b3261e; border: 0; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.gr-admin-login { width: min(420px, 100%); }

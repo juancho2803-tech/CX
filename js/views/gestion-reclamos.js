@@ -28,10 +28,10 @@ const GR_DESDE_BASE = '2026-12-01';
 const GR_TIPOS_GESTION = ['Contacto con el cliente', 'Intento de contacto sin respuesta', 'Turno o visita coordinada',
     'Reparación / solución en curso', 'Seguimiento interno', 'Otro'];
 const GR_RESULTADOS = ['Solucionado', 'Solucionado parcialmente', 'Sin solución', 'Cliente no responde', 'Reclamo no corresponde'];
-const GR_PLAZO_ORDEN = ['Vencido', 'Vence hoy', 'A tiempo', 'Fuera de plazo', 'En plazo', 'Gestionado sin fecha', 'Anterior al seguimiento', 'Sin fecha'];
+const GR_PLAZO_ORDEN = ['Vencido', 'Vence hoy', 'A tiempo', 'Fuera de plazo', 'En plazo', 'Gestionado sin fecha', 'Anterior al seguimiento', 'Sin fecha', 'Anulado'];
 const GR_PLAZO_CLASE = {
     'Vencido': 'gr-rojo', 'Vence hoy': 'gr-naranja', 'A tiempo': 'gr-azul', 'Fuera de plazo': 'gr-ambar',
-    'En plazo': 'gr-verde', 'Gestionado sin fecha': 'gr-gris', 'Anterior al seguimiento': 'gr-gris', 'Sin fecha': 'gr-gris'
+    'En plazo': 'gr-verde', 'Gestionado sin fecha': 'gr-gris', 'Anterior al seguimiento': 'gr-gris', 'Sin fecha': 'gr-gris', 'Anulado': 'gr-anulado'
 };
 const GR_ETAPAS = ['Pendiente', 'Derivado', 'En gestión', 'Cerrado'];
 
@@ -130,8 +130,12 @@ function grCasos(todos = false) {
         const clave = grClave(r, areaActual);
         const mot = motivos[claveCruce(r)] || null;
         const delReporte = mot ? grGestionesReporte(mot.desc) : [];
-        const entradas = grUnirEntradas(delReporte, (grBitacora[clave] || []).map(grNormEntrada));
-        const carga = r.fechaCargaStr || r.fechaEncuestaStr || '';
+        const todas = grUnirEntradas(delReporte, (grBitacora[clave] || []).map(grNormEntrada));
+        // Correcciones del módulo de administración (fechas editadas, acciones borradas, caso anulado, carga corregida)
+        const ad = grAplicarAdmin(todas);
+        if (ad.anulado && !grEsAdmin()) return;
+        const entradas = ad.efectivas;
+        const carga = ad.carga || r.fechaCargaStr || r.fechaEncuestaStr || '';
         const vence = carga ? grVence(carga) : '';
         // Lo que vale es lo posterior a la última reapertura (para el estado y el cierre)
         const iReap = entradas.map(e => e.a).lastIndexOf('reapertura');
@@ -156,7 +160,8 @@ function grCasos(todos = false) {
         const etapa = cierre ? 'Cerrado' : gests.length ? 'En gestión' : (derivs.length || derivadoReporte) ? 'Derivado' : 'Pendiente';
         const estado = cierre ? 'Cerrado · ' + (cierre.resultado || '') : etapa;
         let plazo;
-        if (!carga) plazo = 'Sin fecha';
+        if (ad.anulado) plazo = 'Anulado';
+        else if (!carga) plazo = 'Sin fecha';
         else if (primera) plazo = primera <= vence ? 'En plazo' : 'Fuera de plazo';
         else if (repEstado) plazo = 'Gestionado sin fecha';   // el reporte dice Derivado/Finalizado pero sin fecha de gestión
         else if (carga < desde) plazo = 'Anterior al seguimiento';
@@ -174,7 +179,8 @@ function grCasos(todos = false) {
             antiguedad: !cierre && carga ? grDiasHabiles(carga, hoy) : null,
             motivos: mot ? [...mot.tips] : [], entradas, puntaje: r.csat, hot: r.csat <= 3,
             reincidente: otros.size, anteriores: [...otros],
-            sinPrimera: !primera && ['Vencido', 'Vence hoy', 'A tiempo'].includes(plazo)
+            sinPrimera: !primera && ['Vencido', 'Vence hoy', 'A tiempo'].includes(plazo),
+            anulado: ad.anulado, auditoria: ad.auditoria, cargaOriginal: r.fechaCargaStr || r.fechaEncuestaStr || '', cargaCorregida: !!ad.carga
         });
     });
     return casos;
@@ -205,7 +211,9 @@ function renderGestionReclamos() {
     const cont = document.getElementById('gestionReclamosContent');
     if (!cont) return;
     if (!surveyData.length) { cont.innerHTML = '<p class="no-data">Cargá el reporte de encuestas para ver los reclamos a gestionar.</p>'; return; }
-    const casos = grUltimosCasos = grCasos();
+    const todosCasos = grUltimosCasos = grCasos();
+    // Los anulados (solo los ve el administrador) no cuentan en los indicadores
+    const casos = todosCasos.filter(c => !c.anulado);
     const esVW = m => String(m).toUpperCase() === 'VOLKSWAGEN';
     const marcas = [...new Set(casos.map(c => c.marca))].sort((a, b) => (esVW(a) ? -1 : esVW(b) ? 1 : a.localeCompare(b)));
     if (grFiltro.marca === null) grFiltro.marca = marcas.find(esVW) || '';   // foco Volkswagen
@@ -261,7 +269,8 @@ function renderGestionReclamos() {
 
     // Bandeja
     const txt = vbNorm(grFiltro.texto || '');
-    const bandeja = enMarca.filter(c => (!grFiltro.plazo || c.plazo === grFiltro.plazo)
+    const base = grFiltro.especial === 'anulados' ? todosCasos.filter(c => c.anulado && (!grFiltro.marca || c.marca === grFiltro.marca)) : enMarca;
+    const bandeja = base.filter(c => (!grFiltro.plazo || c.plazo === grFiltro.plazo)
         && (!grFiltro.etapa || (grFiltro.etapa === 'abiertos' ? !c.cerrado : c.etapa === grFiltro.etapa))
         && (!grFiltro.responsable || c.responsable === grFiltro.responsable)
         && (grFiltro.especial !== 'mios' || (yo && vbNorm(c.responsable || '').includes(yo)))
@@ -306,7 +315,7 @@ function renderGestionReclamos() {
                 <select id="grResp" aria-label="Responsable">${opt('', 'Todos los responsables', grFiltro.responsable)}${responsables.map(r => opt(r, r, grFiltro.responsable)).join('')}</select>
                 <input type="search" id="grTexto" placeholder="Buscar cliente, ${T.Orden.toLowerCase()}, dominio, comentario…" value="${escHtml(grFiltro.texto)}">
             </div>
-            <div class="gr-chips">${chip('', 'Todos')}${chip('primera', '⏳ Sin primera instancia')}${chip('mios', `👤 Mis casos${grUsuario() ? ' (' + escHtml(grUsuario()) + ')' : ''}`)}${chip('hot', '🔥 Puntaje 1 a 3')}${chip('reinc', '♻️ Reincidentes')}</div>
+            <div class="gr-chips">${chip('', 'Todos')}${chip('primera', '⏳ Sin primera instancia')}${chip('mios', `👤 Mis casos${grUsuario() ? ' (' + escHtml(grUsuario()) + ')' : ''}`)}${chip('hot', '🔥 Puntaje 1 a 3')}${chip('reinc', '♻️ Reincidentes')}${grEsAdmin() ? chip('anulados', `🚫 Anulados (${todosCasos.filter(c => c.anulado).length})`) : ''}</div>
             <div class="table-scroll"><table class="cruce-table gr-bandeja">
                 <thead><tr><th>Plazo</th><th>Carga</th><th>Vence</th><th>Cliente</th><th>${unidad().S}</th><th>Marca</th><th>${T.Taller}</th>
                     <th class="num">Puntaje</th><th>Motivo</th><th>Derivado a</th><th>Última gestión</th><th>Cierre</th><th>Etapa</th></tr></thead>
@@ -370,7 +379,7 @@ function renderGestionReclamos() {
         document.getElementById('grAlertasMsg').textContent = ok ? 'Guardado. Ejecutá activarAlertas() en Apps Script si todavía no lo hiciste.' : 'No se pudo guardar.';
     };
     cont.querySelectorAll('.gr-fila').forEach(tr => tr.addEventListener('click', () => {
-        const c = casos.find(x => x.clave === tr.dataset.caso);
+        const c = todosCasos.find(x => x.clave === tr.dataset.caso);
         if (c) grAbrirCaso(c);
     }));
 }
@@ -443,6 +452,8 @@ function grAbrirCaso(c) {
                 <span class="gr-bit-fecha">${grFechaHora(e)}</span><span class="gr-bit-acc">${accionTxt(e)}</span>
                 <span class="gr-bit-quien">registró: ${escHtml(e.u || '')}${e.origen === 'reporte' ? ' (reporte de motivos)' : ''}</span>
                 ${e.n ? `<span class="gr-bit-nota">${escHtml(e.n)}</span>` : ''}</li>`).join('') : '<li class="gr-vacia">Sin acciones registradas.</li>'}</ol>
+            ${grEsAdmin() ? grAdminHtml(c) : ''}
+            ${c.anulado ? '<p class="gr-reinc">🚫 Caso anulado: no cuenta en los indicadores ni en las alertas. Se puede restaurar desde Administración.</p>' : ''}
             <h4 class="gr-sub">Registrar</h4>
             <div class="gr-acciones" role="tablist">
                 <button type="button" class="gr-acc" data-acc="derivacion">↪️ Derivar</button>
@@ -465,6 +476,7 @@ function grAbrirCaso(c) {
     ov.hidden = false;
     document.body.classList.add('dm-abierto');
     document.getElementById('grCerrar').onclick = grCerrarCaso;
+    if (grEsAdmin()) grAdminEventos(c, ov);
     const form = document.getElementById('grForm');
     const TXT = { derivacion: 'Guardar derivación', gestion: 'Guardar gestión', cierre: 'Cerrar caso', reapertura: 'Reabrir caso', nota: 'Guardar nota' };
     const elegir = acc => {
@@ -510,7 +522,7 @@ function grCerrarCaso() {
 
 // ── Google Sheets: pestaña "Gestion Reclamos" (una fila por caso, con la bitácora en JSON) ──
 const GR_CAMPOS = ['clave', 'area', 'marca', 'orden', 'bitacora'];
-async function grGuardarEnHoja(claves) {
+async function grGuardarEnHoja(claves, admin = false) {
     const cfg = sheetsConfig();
     if (!cfg) return null;
     try {
@@ -518,7 +530,7 @@ async function grGuardarEnHoja(claves) {
         const id = Math.random().toString(36).slice(2, 10);
         await sheetsPedirConEspera(cfg, null, { accion: 'iniciar', base: 'gestion_reclamos', id, campos: GR_CAMPOS });
         await sheetsPedir(cfg, null, { accion: 'agregar', base: 'gestion_reclamos', id, filas });
-        await sheetsPedirConEspera(cfg, null, { accion: 'cerrar', base: 'gestion_reclamos', id, total: filas.length });
+        await sheetsPedirConEspera(cfg, null, { accion: 'cerrar', base: 'gestion_reclamos', id, total: filas.length, ...(admin ? { adminClave: grAdminClave() } : {}) });
         return true;
     } catch (e) {
         sheetsMostrar('No se pudo guardar la gestión del reclamo en la hoja: ' + e.message, 'error');
@@ -538,6 +550,11 @@ async function grLeerDeHoja(cfg, info) {
             desde += r.filas.length;
             if (!r.filas.length) break;
         }
+        // Las acciones de administración valen solo si están en la hoja (las valida el script con la clave de administrador)
+        Object.keys(grBitacora).forEach(k => {
+            const ids = new Set((enHoja[k] || []).map(x => x.id));
+            grBitacora[k] = (grBitacora[k] || []).filter(e => !GR_ADMIN_TIPOS.includes(e.a) || ids.has(e.id));
+        });
         const soloAca = Object.keys(grBitacora).filter(k => (grBitacora[k] || []).some(e => !(enHoja[k] || []).some(x => x.id === e.id)));
         Object.keys(enHoja).forEach(k => { grBitacora[k] = grUnirEntradas(grBitacora[k], enHoja[k]); });
         grGuardarLocal();
@@ -547,7 +564,7 @@ async function grLeerDeHoja(cfg, info) {
 
 // Excel de la bandeja: una fila por caso con cada etapa y la bitácora completa
 registrarFuenteExcel('grBandejaCard', () => {
-    const casos = grCasos();
+    const casos = grCasos().filter(c => !c.anulado);
     const txt = e => `${grFechaHora(e)} · ${e.a === 'derivacion' ? 'Derivado a ' + (e.para || '') : e.a === 'gestion' ? (e.tipo || 'Gestión') + (e.quien ? ' (' + e.quien + ')' : '') : e.a === 'cierre' ? 'Cierre: ' + (e.resultado || '') : e.a === 'reapertura' ? 'Reabierto' : 'Nota'} · registró ${e.u || ''}${e.n ? ': ' + e.n : ''}`;
     return {
         nombre: `Gestion reclamos ${AREA_NOMBRES[areaActual]}`,
@@ -648,4 +665,146 @@ function grConfigAlertasHtml(marcas) {
         <label class="gr-alertas-campo">Destinatarios (separados por coma)<input type="text" id="grAlertasEmails" value="${escHtml(al.emails || '')}" placeholder="nombre@empresa.com, otro@empresa.com"></label>
         <div class="gr-alertas-marca"><span>Marcas (ninguna marcada = todas):</span>${marcas.map(m => `<label><input type="checkbox" value="${escHtml(String(m).toUpperCase())}"${elegidas.includes(String(m).toUpperCase()) ? ' checked' : ''}> ${escHtml(m)}</label>`).join('')}</div>
         <button type="button" class="btn-secondary" id="grAlertasGuardar">Guardar alertas</button> <span class="cruce-nota" id="grAlertasMsg"></span>`;
+}
+
+// ═══════════════ Módulo oculto de administración ═══════════════
+// Se abre con Ctrl+Alt+A o con #admin en la dirección; pide la clave de ADMINISTRADOR, que valida el script de la
+// hoja (no está en el tablero). Permite corregir la fecha de carga, corregir la fecha de una acción, borrar una
+// acción y anular o restaurar un caso. Nada se borra en silencio: cada corrección es una acción más de la bitácora
+// (quién, cuándo y motivo) y el script rechaza las que lleguen sin la clave de administrador.
+const GR_ADMIN_TIPOS = ['ajuste_carga', 'edicion', 'borrado', 'anulado', 'restaurado'];
+function grAdminClave() { try { return sessionStorage.getItem('cxAdminClave') || ''; } catch (e) { return ''; } }
+function grEsAdmin() { return !!grAdminClave(); }
+
+function grAplicarAdmin(entradas) {
+    const base = new Map(), auditoria = [];
+    let anulado = false, carga = '';
+    [...entradas].sort((a, b) => String(a.f).localeCompare(String(b.f))).forEach(e => {
+        if (!GR_ADMIN_TIPOS.includes(e.a)) { base.set(e.id, { ...e }); return; }
+        auditoria.push(e);
+        if (e.a === 'edicion' && base.has(e.ref)) { const x = base.get(e.ref); x.fOriginal = x.fOriginal || x.f; x.f = e.nf; x.editada = true; }
+        if (e.a === 'borrado') base.delete(e.ref);
+        if (e.a === 'anulado') anulado = true;
+        if (e.a === 'restaurado') anulado = false;
+        if (e.a === 'ajuste_carga') carga = e.fecha || '';
+    });
+    const efectivas = [...base.values()].sort((a, b) => String(a.f).localeCompare(String(b.f)));
+    return { efectivas, auditoria, anulado, carga };
+}
+
+async function grAdminEntrar() {
+    if (grEsAdmin()) { grAdminBarra(); return; }
+    const cfg = sheetsConfig();
+    if (!cfg) { alert('El módulo de administración necesita la conexión con Google Sheets (☁️ Conectar).'); return; }
+    let ov = document.getElementById('grAdminLogin');
+    if (!ov) { ov = document.createElement('div'); ov.id = 'grAdminLogin'; ov.className = 'dm-overlay'; document.body.appendChild(ov); }
+    ov.innerHTML = `<div class="chart-card dm gr-admin-login" role="dialog" aria-modal="true" aria-labelledby="grAdmTit">
+        <div class="chart-title dm-head"><span id="grAdmTit">🛠️ Administración</span><button type="button" class="btn-secondary dm-cerrar" id="grAdmX">✕</button></div>
+        <form id="grAdmForm"><label class="gr-alertas-campo">Clave de administrador<input type="password" id="grAdmClave" autocomplete="off" required></label>
+        <div class="gr-form-pie"><span class="cruce-nota" id="grAdmMsg"></span><button type="submit" class="btn-primary">Entrar</button></div></form></div>`;
+    ov.hidden = false;
+    document.body.classList.add('dm-abierto');
+    const cerrar = () => { ov.hidden = true; if (!document.querySelector('.dm-overlay:not([hidden])')) document.body.classList.remove('dm-abierto'); };
+    document.getElementById('grAdmX').onclick = cerrar;
+    document.getElementById('grAdmClave').focus();
+    document.getElementById('grAdmForm').onsubmit = async e => {
+        e.preventDefault();
+        const clave = document.getElementById('grAdmClave').value;
+        const msg = document.getElementById('grAdmMsg');
+        msg.textContent = 'Verificando…';
+        try {
+            await sheetsPedir(cfg, null, { accion: 'admin', adminClave: clave });
+            try { sessionStorage.setItem('cxAdminClave', clave); } catch (err) { /* sin almacenamiento */ }
+            cerrar();
+            grAdminBarra();
+            if (document.getElementById('tab13')?.classList.contains('active')) renderGestionReclamos();
+        } catch (err) {
+            msg.textContent = /admin/.test(err.message) ? 'Clave de administrador incorrecta (o todavía no se configuró con configurarClaveAdmin()).' : err.message;
+        }
+    };
+}
+function grAdminSalir() {
+    try { sessionStorage.removeItem('cxAdminClave'); } catch (e) { /* sin almacenamiento */ }
+    grAdminBarra();
+    if (grFiltro.especial === 'anulados') grFiltro.especial = '';
+    if (document.getElementById('tab13')?.classList.contains('active')) renderGestionReclamos();
+}
+function grAdminBarra() {
+    let b = document.getElementById('grAdminBarra');
+    if (!grEsAdmin()) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'grAdminBarra'; b.className = 'gr-admin-barra'; document.body.appendChild(b); }
+    b.innerHTML = '🛠️ Modo administrador <button type="button" id="grAdmSalir">Salir</button>';
+    document.getElementById('grAdmSalir').onclick = grAdminSalir;
+}
+document.addEventListener('keydown', e => { if (e.ctrlKey && e.altKey && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); grAdminEntrar(); } });
+window.addEventListener('hashchange', () => { if (/admin/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); grAdminEntrar(); } });
+window.addEventListener('load', () => {
+    grAdminBarra();
+    if (/admin/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); setTimeout(grAdminEntrar, 800); }
+});
+
+function grAdminHtml(c) {
+    const aLocal = iso => { const d = new Date(iso); return isNaN(d) ? '' : new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+    const nombre = e => e.a === 'derivacion' ? 'Derivación' : e.a === 'gestion' ? (e.tipo || 'Gestión') : e.a === 'cierre' ? 'Cierre' : e.a === 'reapertura' ? 'Reapertura' : 'Nota';
+    const auditTxt = e => e.a === 'ajuste_carga' ? `Fecha de carga corregida a ${grFechaCorta(e.fecha)}` : e.a === 'edicion' ? `Fecha de una acción corregida a ${e.nf && e.nf.length > 10 ? grFechaHora({ f: e.nf }) : grFechaCorta(e.nf)}`
+        : e.a === 'borrado' ? 'Acción borrada' : e.a === 'anulado' ? 'Caso anulado' : 'Caso restaurado';
+    return `<details class="gr-admin" open><summary>🛠️ Administración</summary>
+        <div class="gr-admin-fila"><label>Fecha de carga del reclamo<input type="date" id="grAdmCarga" value="${c.carga}"></label>
+            <span class="cruce-nota">${c.cargaCorregida ? 'Corregida (original ' + grFechaCorta(c.cargaOriginal) + ')' : 'Según el reporte'}</span>
+            <button type="button" class="btn-secondary" id="grAdmCargaBtn">Corregir fecha de carga</button></div>
+        <table class="cruce-table gr-admin-tabla"><thead><tr><th>Acción</th><th>Fecha y hora</th><th>Registró</th><th></th></tr></thead><tbody>
+            ${c.entradas.map(e => `<tr data-ref="${escHtml(e.id)}"><td>${escHtml(nombre(e))}${e.origen === 'reporte' ? ' <span class="vb-pct">(reporte)</span>' : ''}${e.editada ? ' <span class="vb-pct">✏️ corregida</span>' : ''}</td>
+                <td>${e.origen === 'reporte' || String(e.f).length <= 10 ? `<input type="date" class="gr-adm-f" value="${escHtml(String(e.f).slice(0, 10))}">` : `<input type="datetime-local" class="gr-adm-f" value="${aLocal(e.f)}">`}</td>
+                <td>${escHtml(e.u || '')}</td>
+                <td class="gr-admin-btns"><button type="button" class="btn-secondary gr-adm-guardar">Guardar fecha</button><button type="button" class="btn-secondary gr-adm-borrar">🗑️ Borrar</button></td></tr>`).join('') || '<tr><td colspan="4" class="no-data">Sin acciones.</td></tr>'}
+        </tbody></table>
+        <div class="gr-admin-fila">${c.anulado
+            ? '<button type="button" class="btn-primary" id="grAdmRestaurar">♻️ Restaurar caso</button>'
+            : '<button type="button" class="btn-secondary gr-admin-peligro" id="grAdmAnular">🚫 Anular caso</button><span class="cruce-nota">Sale de los indicadores, la bandeja y las alertas (por ejemplo, un reclamo cargado por error o duplicado). Se puede restaurar.</span>'}</div>
+        <p class="cruce-nota" id="grAdmMsg2"></p>
+        ${c.auditoria.length ? `<h4 class="gr-sub">Auditoría</h4><ol class="gr-bitacora gr-auditoria">${c.auditoria.map(e => `<li><span class="gr-bit-fecha">${grFechaHora(e)}</span>
+            <span class="gr-bit-acc">${escHtml(auditTxt(e))}</span><span class="gr-bit-quien">por ${escHtml(e.u || '')}</span>${e.n ? `<span class="gr-bit-nota">Motivo: ${escHtml(e.n)}</span>` : ''}</li>`).join('')}</ol>` : ''}
+    </details>`;
+}
+
+function grAdminEventos(c, ov) {
+    const registrar = async (entrada) => {
+        const motivo = (window.prompt('Motivo (queda en la auditoría del caso):') || '').trim();
+        if (!motivo) return;
+        let u = grUsuario();
+        if (!u) { u = (window.prompt('Tu nombre:') || '').trim(); if (!u) return; grSetUsuario(u); }
+        const e = { id: 'adm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), f: new Date().toISOString(), u, n: motivo, ...entrada };
+        const msg = document.getElementById('grAdmMsg2');
+        if (msg) msg.textContent = 'Guardando…';
+        const antes = grBitacora[c.clave] || [];
+        grBitacora[c.clave] = grUnirEntradas(antes, [e]);
+        const ok = await grGuardarEnHoja([c.clave], true);
+        if (!ok) {   // la hoja no lo aceptó (p. ej. clave de administrador vencida): no queda guardado
+            grBitacora[c.clave] = antes;
+            if (msg) msg.textContent = 'No se guardó: la hoja rechazó la corrección. Volvé a entrar como administrador.';
+            return;
+        }
+        grGuardarLocal();
+        renderGestionReclamos();
+        const nuevo = grUltimosCasos.find(x => x.clave === c.clave);
+        if (nuevo) grAbrirCaso(nuevo); else grCerrarCaso();
+    };
+    ov.querySelector('#grAdmCargaBtn').onclick = () => {
+        const v = ov.querySelector('#grAdmCarga').value;
+        if (!v) return;
+        registrar({ a: 'ajuste_carga', fecha: v });
+    };
+    ov.querySelectorAll('.gr-admin-tabla tr[data-ref]').forEach(tr => {
+        const ref = tr.dataset.ref;
+        tr.querySelector('.gr-adm-guardar').onclick = () => {
+            const inp = tr.querySelector('.gr-adm-f');
+            if (!inp.value) return;
+            const nf = inp.type === 'date' ? inp.value : new Date(inp.value).toISOString();
+            registrar({ a: 'edicion', ref, nf });
+        };
+        tr.querySelector('.gr-adm-borrar').onclick = () => registrar({ a: 'borrado', ref });
+    });
+    const an = ov.querySelector('#grAdmAnular'), re = ov.querySelector('#grAdmRestaurar');
+    if (an) an.onclick = () => registrar({ a: 'anulado' });
+    if (re) re.onclick = () => registrar({ a: 'restaurado' });
 }

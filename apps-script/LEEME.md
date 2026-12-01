@@ -91,3 +91,13 @@ Desde ahí la hoja revisa **cada hora** y **un minuto después de cada carga de 
 - Un **resumen diario**, en la primera revisión desde las 9 de un día hábil, si hay vencidos o que vencen hoy.
 
 Cada reclamo se avisa una vez como nuevo (la hoja oculta **Avisos** guarda los ya avisados). Para frenarlas: ejecutá **desactivarAlertas**. Los mails salen de la cuenta dueña del script (cuentas comunes de Gmail: hasta 100 destinatarios por día).
+
+## Módulo oculto de administración (gestión de reclamos)
+
+Permite **corregir la fecha de carga** de un reclamo, **corregir la fecha** de una derivación, gestión o cierre, **borrar una acción** y **anular o restaurar un caso** (sale de los indicadores, la bandeja y las alertas).
+
+1. En Apps Script, en `configurarClaveAdmin()` reemplazá `CAMBIAR-POR-OTRA-CLAVE-DE-ADMINISTRADOR` por una clave **distinta** de la general, elegí la función y tocá **▶ Ejecutar**. Después volvé a poner el texto original.
+2. En el tablero (conectado a la hoja): **Ctrl+Alt+A**, o agregá `#admin` al final de la dirección, y escribí la clave de administrador. Abajo a la izquierda aparece "🛠️ Modo administrador · Salir". Dura hasta cerrar el navegador.
+3. En la ficha de cada caso aparece la sección **🛠️ Administración**. En la bandeja, el filtro **🚫 Anulados**.
+
+Nada se borra en silencio: cada corrección queda en la **auditoría** del caso (quién, cuándo y motivo, que se pide siempre) y se puede revertir. La clave de administrador no está en el tablero: la valida el script, que rechaza cualquier corrección que llegue sin ella.

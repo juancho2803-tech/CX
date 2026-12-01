@@ -7,6 +7,9 @@
  * lo que llega se UNE con lo que ya está en la hoja (sin duplicar registros), así dos personas que guardan
  * a la vez no se pisan. También guarda la configuración compartida del tablero (p. ej. ejecutivo por marca).
  *
+ * Módulo oculto de administración (corregir fechas, borrar acciones, anular casos): ejecutar una vez
+ * configurarClaveAdmin() con una clave distinta de la general.
+ *
  * Alertas por mail de reclamos sin primera instancia (opcional): cargar los destinatarios en el tablero
  * (Gestión de reclamos → ⚙️) y ejecutar UNA VEZ la función activarAlertas() para autorizar el envío de mails.
  *
@@ -43,6 +46,36 @@ function configurarClave() {
   if (clave.indexOf('CAMBIAR') === 0) throw new Error('Escribí tu propia clave en configurarClave() antes de ejecutarla.');
   PropertiesService.getScriptProperties().setProperty('CLAVE', clave);
   Logger.log('Clave guardada.');
+}
+
+// Clave de ADMINISTRADOR (distinta de la general): habilita el módulo oculto del tablero para corregir fechas,
+// borrar acciones y anular casos de la gestión de reclamos. Ejecutar una vez (cambiar la clave antes).
+function configurarClaveAdmin() {
+  const clave = 'CAMBIAR-POR-OTRA-CLAVE-DE-ADMINISTRADOR';
+  if (clave.indexOf('CAMBIAR') === 0) throw new Error('Escribí tu propia clave de administrador en configurarClaveAdmin() antes de ejecutarla.');
+  PropertiesService.getScriptProperties().setProperty('ADMIN_CLAVE', clave);
+  Logger.log('Clave de administrador guardada.');
+}
+function adminValida_(clave) {
+  const guardada = PropertiesService.getScriptProperties().getProperty('ADMIN_CLAVE');
+  return !!guardada && clave === guardada;
+}
+// Acciones de administración en la bitácora (solo con la clave de administrador)
+const ADMIN_TIPOS = ['ajuste_carga', 'edicion', 'borrado', 'anulado', 'restaurado'];
+// Aplica las acciones de administración: devuelve las acciones vigentes (con fechas corregidas y sin las borradas),
+// si el caso está anulado y la fecha de carga corregida
+function aplicarAdmin_(ents) {
+  const orden = ents.slice().sort((a, b) => String(a.f).localeCompare(String(b.f)));
+  const base = {}; let anulado = false, carga = '';
+  orden.forEach(e => {
+    if (ADMIN_TIPOS.indexOf(e.a) < 0) { base[e.id] = Object.assign({}, e); return; }
+    if (e.a === 'edicion' && base[e.ref]) base[e.ref].f = e.nf;
+    if (e.a === 'borrado') delete base[e.ref];
+    if (e.a === 'anulado') anulado = true;
+    if (e.a === 'restaurado') anulado = false;
+    if (e.a === 'ajuste_carga') carga = e.fecha || '';
+  });
+  return { efectivas: Object.keys(base).map(k => base[k]), anulado: anulado, carga: carga };
 }
 
 function respuesta_(obj) {
@@ -102,6 +135,8 @@ function doPost(e) {
   let pedido;
   try { pedido = JSON.parse(e.postData.contents); } catch (err) { return respuesta_({ ok: false, error: 'json' }); }
   if (!claveValida_(pedido.clave)) return respuesta_({ ok: false, error: 'clave' });
+  // Verificar la clave de administrador (módulo oculto del tablero)
+  if (pedido.accion === 'admin') return respuesta_(adminValida_(pedido.adminClave) ? { ok: true } : { ok: false, error: 'admin' });
   // Configuración compartida (no necesita la hoja)
   if (pedido.accion === 'config') {
     const actual = JSON.parse(PropertiesService.getScriptProperties().getProperty('CONFIG') || '{}');
@@ -152,6 +187,11 @@ function doPost(e) {
         return respuesta_({ ok: false, error: 'Faltaron filas: se esperaban ' + pedido.total + ' y llegaron ' + escritas + '. No se modificó la base guardada.' });
       }
       const vieja = libro.getSheetByName(nombre);
+      // Gestión de reclamos: corregir fechas, borrar acciones o anular casos requiere la clave de administrador
+      if (pedido.base === 'gestion_reclamos' && hayAdminNuevo_(hoja, vieja) && !adminValida_(pedido.adminClave)) {
+        libro.deleteSheet(hoja);
+        return respuesta_({ ok: false, error: 'Solo un administrador puede corregir fechas, borrar acciones o anular casos.' });
+      }
       // Se suman a la temporal los registros de la hoja que no llegaron en este guardado (por ejemplo, los que
       // otra persona guardó mientras tanto). Si un registro está en los dos, queda el que llegó (el más nuevo).
       if (vieja && vieja.getLastRow() > 1) unirConGuardadas_(pedido.base, hoja, vieja);
@@ -170,6 +210,21 @@ function doPost(e) {
   } finally {
     if (lock) lock.releaseLock();
   }
+}
+
+// true si lo que llegó trae acciones de administración que la hoja todavía no tenía
+function hayAdminNuevo_(hoja, vieja) {
+  const leer = h => {
+    if (!h || h.getLastRow() < 2) return [];
+    const cab = h.getRange(1, 1, 1, h.getLastColumn()).getDisplayValues()[0], i = cab.indexOf('bitacora');
+    if (i < 0) return [];
+    const out = [];
+    h.getRange(2, i + 1, h.getLastRow() - 1, 1).getDisplayValues().forEach(f => { try { JSON.parse(f[0] || '[]').forEach(e => out.push(e)); } catch (e) { /* celda dañada */ } });
+    return out;
+  };
+  const previos = {};
+  leer(vieja).forEach(e => { previos[e.id] = true; });
+  return leer(hoja).some(e => ADMIN_TIPOS.indexOf(e.a) >= 0 && !previos[e.id]);
 }
 
 // Agrega a la hoja temporal (lo que llegó) las filas guardadas cuyo registro no llegó
@@ -307,11 +362,14 @@ function revisarReclamosPendientes() {
     const libro = SpreadsheetApp.getActiveSpreadsheet();
 
     // Bitácora: casos con primera instancia registrada
-    const conInstancia = {};
+    const conInstancia = {}, anulados = {}, cargaAjustada = {};
     leerHoja_(libro, HOJAS.gestion_reclamos).forEach(f => {
       let ents = [];
       try { ents = JSON.parse(f.bitacora || '[]'); } catch (e) { ents = []; }
-      if (ents.some(e => /^(derivacion|gestion|cierre|contacto|intento|derivado|en_solucion|solucionado|cerrado)$/.test(e.a))) conInstancia[f.clave] = true;
+      const ad = aplicarAdmin_(ents);
+      if (ad.anulado) anulados[f.clave] = true;
+      if (ad.carga) cargaAjustada[f.clave] = ad.carga;
+      if (ad.efectivas.some(e => /^(derivacion|gestion|cierre|contacto|intento|derivado|en_solucion|solucionado|cerrado)$/.test(e.a))) conInstancia[f.clave] = true;
     });
     // Ventas: gestiones del reporte de motivos, por operación
     const ventasGestionadas = {};
@@ -324,10 +382,10 @@ function revisarReclamosPendientes() {
       leerHoja_(libro, hoja).forEach(r => {
         if (String(r.estado || '').trim().toUpperCase() !== 'COMPLETADA' || r.csat === '' || r.csat === '5') return;
         if (marcas.length && marcas.indexOf(String(r.marca).toUpperCase()) < 0) return;
-        const carga = r.fechaCargaStr || r.fechaEncuestaStr;
-        if (!carga || carga < desde) return;
         const clave = [area, r.marca, r.orden, r.dominio || r.chasis, r.fechaStr].join('|');
-        if (conInstancia[clave]) return;
+        if (anulados[clave] || conInstancia[clave]) return;
+        const carga = cargaAjustada[clave] || r.fechaCargaStr || r.fechaEncuestaStr;
+        if (!carga || carga < desde) return;
         if (area === 'ventas' && ventasGestionadas[String(r.orden).replace(/^0+/, '')]) return;
         const vence = vence_(carga);
         pendientes.push({ clave, area, marca: r.marca, cliente: r.cliente, orden: r.orden, taller: r.taller, asesor: r.asesor,
