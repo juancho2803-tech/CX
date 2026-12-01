@@ -69,6 +69,8 @@ function processSurvey(data) {
             fechaStr: fecha ? fecha.toISOString().split('T')[0] : '',
             // Fecha en que se hizo la encuesta: es cuando se detecta el reclamo (arranca el plazo de gestión)
             fechaEncuestaStr: (d => d ? d.toISOString().split('T')[0] : '')(parseDate(r['Fecha Encuesta'])),
+            // Fecha del último estado: en una encuesta completada, cuándo se cargó como completada (carga del reclamo)
+            fechaCargaStr: (d => d ? d.toISOString().split('T')[0] : '')(parseDate(r['Fecha Ultimo Estado'])),
             mes: fecha ? `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}` : ''
         };
     }).filter(r => r.marca !== 'Sin marca');

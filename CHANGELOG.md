@@ -15,11 +15,13 @@
 - La solapa **Productividad de encuestas** muestra Ventas y Postventa juntas en las dos áreas (marca y fechas filtran ambas; sucursal o taller y canal, solo su área).
 
 ### Gestión de reclamos (trazabilidad)
-- Solapa **🛎️ Gestión de reclamos** en Ventas y Postventa: cada encuesta completada con puntaje distinto de 5 abre un caso con plazo de **24 horas hábiles** (hasta el final del día hábil siguiente a la encuesta; sin sábados, domingos ni feriados nacionales 2026). La solución se mide aparte.
-- Semáforo por caso, cumplimiento del plazo por marca (Volkswagen primero y la bandeja arranca en VW), por taller o sucursal y por responsable; mediana de días hábiles a la 1ª gestión y a la solución.
-- Ficha del caso con bitácora: cada acción (contacto, intento, derivación, solución en curso, solucionado, cerrado, nota) con fecha y hora, quién la registra, responsable y nota. Se guarda en la pestaña "Gestion Reclamos" de la hoja y se comparte; si dos personas registran en el mismo caso, se suman las dos acciones.
-- Ventas: se leen "Estado Resolución" y las gestiones de "Descripción Estado Resolución" del reporte de motivos. Se lee también la fecha de la encuesta en las dos áreas.
-- "Seguimiento desde": los casos anteriores sin gestión registrada no cuentan como vencidos.
+- Solapa **🛎️ Gestión de reclamos** en Ventas y Postventa. Cada encuesta completada con puntaje distinto de 5 es un caso con cuatro etapas: **carga → derivación → gestión → cierre**.
+- La base es la **carga del reclamo** ("Fecha Ultimo Estado": cuándo la encuesta quedó completada). Plazo de **24 horas hábiles** para gestionar: hasta el final del día hábil siguiente (sin sábados, domingos ni feriados nacionales 2026); cumple si hubo derivación o gestión. El cierre se mide aparte.
+- Ficha del caso con línea de tiempo y bitácora. **Derivar** (fecha y hora, a quién, observaciones), **Gestión** (qué se hizo, quién y cuándo), **Cierre** (resultado, quién cerró, observaciones; se puede reabrir) y notas; siempre queda quién registró.
+- Recorrido del reclamo (embudo con medianas de días hábiles por etapa), antigüedad de los casos abiertos, cumplimiento por marca (Volkswagen primero; la bandeja arranca en VW), por responsable y por taller o sucursal.
+- Bandeja por urgencia con filtros, **👤 Mis casos**, **🔥 1 a 3**, **♻️ reincidentes** (mismo cliente o vehículo con otros reclamos) y **📋 Copiar resumen del día** para WhatsApp o mail. Excel con cada etapa y la bitácora.
+- La bitácora se guarda en la pestaña "Gestion Reclamos" de la hoja y se comparte; si dos personas registran en el mismo caso, se suman las dos acciones. Ventas suma las gestiones y el estado de resolución del reporte de motivos.
+- "Seguimiento desde": los casos anteriores sin registro no cuentan como vencidos.
 
 ### Reclamos más claros
 - El bloque de reclamos explica de dónde sale cada número: de las encuestas completadas con puntaje distinto de 5, cuántas tienen motivo cargado en el detalle y cuántas no (cargadas como "Cliente sin Reclamo", sin tipificar o fuera del detalle), y cuántas pusieron 5 pero dejaron un motivo de reclamo. Cada tarjeta abre la lista.

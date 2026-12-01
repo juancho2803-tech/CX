@@ -10,7 +10,7 @@
 
 const SHEETS_CAMPOS = {
     encuestas: ['marca', 'cliente', 'dominio', 'orden', 'asesor', 'taller', 'modelo', 'tipoOrden', 'chasis', 'estado',
-        'comentario', 'csat', 'nps', 'recomienda', 'recomiendaRaw', 'fechaStr', 'analista', 'fechaEncuestaStr'],
+        'comentario', 'csat', 'nps', 'recomienda', 'recomiendaRaw', 'fechaStr', 'analista', 'fechaEncuestaStr', 'fechaCargaStr'],
     tipologias: ['marca', 'cliente', 'tipologia', 'subtipologia', 'comentario', 'orden', 'asesor', 'fechaStr', 'interno'],
     pasos: ['marca', 'orden', 'asesor', 'tipoOrden', 'estadoOrden', 'cliente', 'patente', 'chasis', 'km', 'modelo',
         'fechaStr', 'fechaFacturaStr', 'diasTaller', 'tareas', 'repuestoPedido', 'tecnicos', 'horasFacturadas'],

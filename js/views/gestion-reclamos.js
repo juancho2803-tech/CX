@@ -2,17 +2,19 @@
  * 🛎️ Gestión de reclamos (Ventas y Postventa) — trazabilidad del seguimiento.
  *
  * Caso: cada encuesta COMPLETADA con puntaje distinto de 5.
- * Plazo de gestión: 24 horas hábiles = hasta el final del día hábil siguiente a la fecha de la encuesta
- * (sin sábados, domingos ni feriados nacionales). Si la encuesta cae en un día no hábil, el plazo corre desde
- * el primer día hábil. La solución puede demorar más: se mide aparte (días hábiles hasta la solución).
- *
- * De dónde sale la gestión:
- *  - Ventas: el reporte de motivos trae "Estado Resolución" (Finalizado / Derivado) y en la descripción cada
- *    gestión con "Fecha: d/m/aaaa - Usuario: … - Observacion: …".
- *  - Las dos áreas: la bitácora que se carga en el tablero (cada acción con fecha y hora, usuario, responsable
- *    y nota). Conectado a Google Sheets, se guarda en la pestaña "Gestion Reclamos" y la ven todos.
- * Los casos con encuesta anterior a "Seguimiento desde" y sin gestión registrada no cuentan como vencidos
- * (son anteriores a que se empezara a registrar la gestión en el tablero).
+ * Recorrido: 1) Carga del reclamo → 2) Derivación → 3) Gestión → 4) Cierre.
+ *  - Carga: fecha en que la encuesta quedó cargada como completada ("Fecha Ultimo Estado" del reporte;
+ *    si falta, la fecha de la encuesta). Es la base del plazo.
+ *  - Plazo: 24 horas hábiles para gestionar = hasta el final del día hábil siguiente a la carga (sin sábados,
+ *    domingos ni feriados nacionales). Cumple si hasta ese día hubo derivación o gestión registrada.
+ *    El cierre (la solución) puede demorar más: se mide aparte, en días hábiles desde la carga.
+ *  - Derivación: fecha y hora, a quién se derivó, quién derivó y observaciones.
+ *  - Gestión: qué se hizo, quién lo hizo y cuándo, con observaciones.
+ *  - Cierre: fecha y hora, resultado, quién cerró y observaciones (se puede reabrir).
+ * Ventas: además se leen las gestiones del reporte de motivos ("Fecha: … - Usuario: … - Observacion: …") y su
+ * "Estado Resolución" (Finalizado = cerrado; Derivado = derivado).
+ * La bitácora se guarda en Google Sheets (pestaña "Gestion Reclamos", compartida); sin conexión, en el navegador.
+ * Los casos cargados antes de "Seguimiento desde" y sin registro no cuentan como vencidos.
  */
 
 // Feriados nacionales y días no laborables con fines turísticos (Ley 27.399, calendario oficial 2026)
@@ -21,25 +23,17 @@ const GR_FERIADOS = new Set([
     '2026-05-25', '2026-06-15', '2026-06-20', '2026-07-09', '2026-07-10', '2026-08-17', '2026-10-12', '2026-11-23',
     '2026-12-07', '2026-12-08', '2026-12-25'
 ]);
-const GR_DESDE_BASE = '2026-12-01';   // inicio del registro de la gestión en el tablero (se cambia en pantalla)
+const GR_DESDE_BASE = '2026-12-01';
 
-const GR_ACCIONES = [
-    // [clave, texto, cuenta como gestión del reclamo, estado en que queda el caso]
-    ['contacto', 'Contacto con el cliente', true, 'Gestionado'],
-    ['intento', 'Intento de contacto (no atiende)', true, 'Gestionado'],
-    ['derivado', 'Derivado a un área o responsable', true, 'Derivado'],
-    ['en_solucion', 'Solución en curso', true, 'En solución'],
-    ['solucionado', 'Solucionado', true, 'Solucionado'],
-    ['cerrado', 'Cerrado sin solución', true, 'Cerrado sin solución'],
-    ['reabierto', 'Reabierto', false, 'En solución'],
-    ['nota', 'Nota interna', false, null]
-];
-const GR_ACCION = Object.fromEntries(GR_ACCIONES.map(a => [a[0], a]));
+const GR_TIPOS_GESTION = ['Contacto con el cliente', 'Intento de contacto sin respuesta', 'Turno o visita coordinada',
+    'Reparación / solución en curso', 'Seguimiento interno', 'Otro'];
+const GR_RESULTADOS = ['Solucionado', 'Solucionado parcialmente', 'Sin solución', 'Cliente no responde', 'Reclamo no corresponde'];
 const GR_PLAZO_ORDEN = ['Vencido', 'Vence hoy', 'A tiempo', 'Fuera de plazo', 'En plazo', 'Anterior al seguimiento', 'Sin fecha'];
 const GR_PLAZO_CLASE = {
     'Vencido': 'gr-rojo', 'Vence hoy': 'gr-naranja', 'A tiempo': 'gr-azul', 'Fuera de plazo': 'gr-ambar',
     'En plazo': 'gr-verde', 'Anterior al seguimiento': 'gr-gris', 'Sin fecha': 'gr-gris'
 };
+const GR_ETAPAS = ['Pendiente', 'Derivado', 'En gestión', 'Cerrado'];
 
 // ── Días hábiles ──
 const grISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -47,9 +41,9 @@ const grFecha = iso => { const [y, m, d] = iso.split('-').map(Number); return ne
 function grEsHabil(iso) { const dw = grFecha(iso).getDay(); return dw !== 0 && dw !== 6 && !GR_FERIADOS.has(iso); }
 function grSumarDia(iso) { const d = grFecha(iso); d.setDate(d.getDate() + 1); return grISO(d); }
 function grHabilSiguiente(iso) { let d = grSumarDia(iso); while (!grEsHabil(d)) d = grSumarDia(d); return d; }
-// Vencimiento: día hábil siguiente al de la encuesta (si la encuesta fue en día no hábil, cuenta desde el primer hábil)
+// Vencimiento: día hábil siguiente al de la carga (si la carga fue en día no hábil, cuenta desde el primer hábil)
 function grVence(alta) { const inicio = grEsHabil(alta) ? alta : grHabilSiguiente(alta); return grHabilSiguiente(inicio); }
-// Días hábiles transcurridos entre dos fechas (0 = el mismo día)
+// Días hábiles entre dos fechas (0 = el mismo día)
 function grDiasHabiles(desde, hasta) {
     if (!desde || !hasta || hasta <= desde) return 0;
     let n = 0, d = desde;
@@ -57,31 +51,34 @@ function grDiasHabiles(desde, hasta) {
     return n;
 }
 const grHoy = () => grISO(new Date());
-// Día (local) de una entrada: las del reporte ya son 'aaaa-mm-dd'; las del tablero, fecha y hora ISO
+// Día (local) de una entrada: las del reporte son 'aaaa-mm-dd'; las del tablero, fecha y hora ISO
 const grDia = e => e.origen === 'reporte' ? e.f : grISO(new Date(e.f));
 const grFechaCorta = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4) : '—';
-const grFechaHora = iso => {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    return isNaN(d) ? grFechaCorta(iso.slice(0, 10)) : d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+const grFechaHora = e => {
+    if (!e || !e.f) return '—';
+    if (e.origen === 'reporte') return grFechaCorta(e.f);
+    const d = new Date(e.f);
+    return isNaN(d) ? '—' : d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
+const grDias = v => v == null ? '—' : v === 0 ? 'mismo día' : v === 1 ? '1 día háb.' : v + ' días háb.';
 
-// ── Bitácora (lo que se registra en el tablero) ──
-// clave del caso → [{ id, f: fecha y hora ISO, u: usuario, a: acción, r: responsable, n: nota }]
+// ── Bitácora: clave del caso → [{ id, f, u (quién registra), a: derivacion|gestion|cierre|reapertura|nota, para, quien, tipo, resultado, n }] ──
 let grBitacora = {};
 function grClave(r, area) { return `${area}|${CLAVE_REGISTRO.encuestas(r)}`; }
-function grCargarLocal() {
-    try { grBitacora = JSON.parse(localStorage.getItem('cxGestionReclamos') || '{}') || {}; } catch (e) { grBitacora = {}; }
-}
-function grGuardarLocal() {
-    try { localStorage.setItem('cxGestionReclamos', JSON.stringify(grBitacora)); } catch (e) { /* sin almacenamiento */ }
-}
-// Une entradas por id (dos personas pueden registrar acciones en el mismo caso)
+function grCargarLocal() { try { grBitacora = JSON.parse(localStorage.getItem('cxGestionReclamos') || '{}') || {}; } catch (e) { grBitacora = {}; } }
+function grGuardarLocal() { try { localStorage.setItem('cxGestionReclamos', JSON.stringify(grBitacora)); } catch (e) { /* sin almacenamiento */ } }
 function grUnirEntradas(a, b) {
     const m = new Map();
     [...(a || []), ...(b || [])].forEach(e => { if (e && e.id) m.set(e.id, e); });
     return [...m.values()].sort((x, y) => String(x.f).localeCompare(String(y.f)));
 }
+// Acciones de la primera versión de la bitácora → etapas actuales
+const GR_VIEJAS = {
+    contacto: { a: 'gestion', tipo: 'Contacto con el cliente' }, intento: { a: 'gestion', tipo: 'Intento de contacto sin respuesta' },
+    en_solucion: { a: 'gestion', tipo: 'Reparación / solución en curso' }, derivado: { a: 'derivacion' },
+    solucionado: { a: 'cierre', resultado: 'Solucionado' }, cerrado: { a: 'cierre', resultado: 'Sin solución' }, reabierto: { a: 'reapertura' }
+};
+const grNormEntrada = e => GR_VIEJAS[e.a] ? { ...e, ...GR_VIEJAS[e.a], para: e.para || e.r, quien: e.quien || e.u } : e;
 grCargarLocal();
 
 function grUsuario() { try { return localStorage.getItem('cxUsuario') || ''; } catch (e) { return ''; } }
@@ -99,7 +96,8 @@ function grGestionesReporte(desc) {
     let m;
     while ((m = rx.exec(desc || ''))) {
         const f = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-        out.push({ id: 'rep-' + f + '-' + out.length, f, u: nombrePersona(m[4]) || m[4], a: 'reporte', n: m[5].trim(), origen: 'reporte' });
+        const quien = nombrePersona(m[4]) || m[4];
+        out.push({ id: 'rep-' + f + '-' + out.length, f, u: quien, quien, a: 'gestion', tipo: 'Gestión registrada en el reporte', n: m[5].trim(), origen: 'reporte' });
     }
     return out;
 }
@@ -107,7 +105,6 @@ function grGestionesReporte(desc) {
 // ── Casos ──
 function grCasos() {
     const hoy = grHoy(), desde = grDesde();
-    // Motivos de reclamo por orden u operación (y, en Ventas, la resolución que trae el reporte)
     const motivos = {};
     filteredData.forEach(d => {
         const k = claveCruce(d);
@@ -116,169 +113,233 @@ function grCasos() {
         if (d.estadoResolucion) x.estado = d.estadoResolucion;
         if (d.descResolucion && d.descResolucion.length > x.desc.length) x.desc = d.descResolucion;
     });
+    // Reincidencia: otros reclamos del mismo vehículo o cliente en toda la base del área
+    const esReclamo = r => (r.estado || '').trim().toUpperCase() === 'COMPLETADA' && r.csat != null && r.csat !== 5;
+    const porVehiculo = {}, porCliente = {};
+    surveyData.forEach(r => {
+        if (!esReclamo(r)) return;
+        const v = r.dominio || r.chasis, c = vbNorm(r.cliente || '');
+        if (v) (porVehiculo[v] = porVehiculo[v] || []).push(r);
+        if (c) (porCliente[c] = porCliente[c] || []).push(r);
+    });
+
     const casos = [];
     filteredSurvey().forEach(r => {
-        if ((r.estado || '').trim().toUpperCase() !== 'COMPLETADA' || r.csat == null || r.csat === 5) return;
+        if (!esReclamo(r)) return;
         const clave = grClave(r, areaActual);
         const mot = motivos[claveCruce(r)] || null;
         const delReporte = mot ? grGestionesReporte(mot.desc) : [];
-        const propias = grBitacora[clave] || [];
-        const entradas = grUnirEntradas(delReporte, propias);
-        const alta = r.fechaEncuestaStr || '';
-        const vence = alta ? grVence(alta) : '';
-        const gestiones = entradas.filter(e => e.origen === 'reporte' || (GR_ACCION[e.a] && GR_ACCION[e.a][2]));
-        const primera = gestiones.length ? gestiones.map(grDia).sort()[0] : '';
-        // Estado del caso: última acción que cambia el estado; si no hay, lo que diga el reporte
-        let estado = 'Pendiente', fechaSolucion = '';
-        if (mot && mot.estado) estado = /finaliz/i.test(mot.estado) ? 'Finalizado' : /deriv/i.test(mot.estado) ? 'Derivado' : mot.estado;
-        if (estado !== 'Pendiente' && delReporte.length && /finaliz/i.test(estado)) fechaSolucion = delReporte[delReporte.length - 1].f;
-        if (estado === 'Pendiente' && delReporte.length) estado = 'Gestionado';
-        propias.forEach(e => {
-            const ac = GR_ACCION[e.a];
-            if (ac && ac[3]) {
-                estado = ac[3];
-                fechaSolucion = (e.a === 'solucionado' || e.a === 'cerrado') ? grDia(e) : (e.a === 'reabierto' ? '' : fechaSolucion);
-            }
-        });
-        const responsable = [...propias].reverse().find(e => e.r)?.r || (delReporte.length ? delReporte[delReporte.length - 1].u : '');
+        const entradas = grUnirEntradas(delReporte, (grBitacora[clave] || []).map(grNormEntrada));
+        const carga = r.fechaCargaStr || r.fechaEncuestaStr || '';
+        const vence = carga ? grVence(carga) : '';
+        // Lo que vale es lo posterior a la última reapertura (para el estado y el cierre)
+        const iReap = entradas.map(e => e.a).lastIndexOf('reapertura');
+        const vigentes = iReap >= 0 ? entradas.slice(iReap + 1) : entradas;
+        const derivs = entradas.filter(e => e.a === 'derivacion');
+        const gests = entradas.filter(e => e.a === 'gestion');
+        let cierre = [...vigentes].reverse().find(e => e.a === 'cierre') || null;
+        const repEstado = mot && mot.estado ? mot.estado : '';
+        if (!cierre && iReap < 0 && /finaliz/i.test(repEstado)) {
+            const ult = delReporte[delReporte.length - 1];
+            cierre = { a: 'cierre', origen: 'reporte', f: ult ? ult.f : '', resultado: 'Finalizado (reporte)', quien: ult ? ult.u : '', n: '' };
+        }
+        const derivadoReporte = /deriv/i.test(repEstado);
+        const primeraDeriv = derivs.length ? derivs.map(grDia).sort()[0] : '';
+        const primeraGest = gests.length ? gests.map(grDia).sort()[0] : '';
+        const primera = [primeraDeriv, primeraGest].filter(Boolean).sort()[0] || '';
+        const ultDeriv = derivs[derivs.length - 1] || null;
+        const ultGest = gests[gests.length - 1] || null;
+        const derivadoA = ultDeriv ? (ultDeriv.para || '') : (derivadoReporte ? 'Derivado (reporte)' : '');
+        const etapa = cierre ? 'Cerrado' : gests.length ? 'En gestión' : (derivs.length || derivadoReporte) ? 'Derivado' : 'Pendiente';
+        const estado = cierre ? 'Cerrado · ' + (cierre.resultado || '') : etapa;
         let plazo;
-        if (!alta) plazo = 'Sin fecha';
+        if (!carga) plazo = 'Sin fecha';
         else if (primera) plazo = primera <= vence ? 'En plazo' : 'Fuera de plazo';
-        else if (alta < desde) plazo = 'Anterior al seguimiento';
+        else if (carga < desde) plazo = 'Anterior al seguimiento';
         else plazo = hoy > vence ? 'Vencido' : hoy === vence ? 'Vence hoy' : 'A tiempo';
-        const cerrado = ['Solucionado', 'Finalizado', 'Cerrado sin solución'].includes(estado);
+        const fCierre = cierre && cierre.f ? (cierre.origen === 'reporte' ? cierre.f : grDia(cierre)) : '';
+        const veh = r.dominio || r.chasis;
+        const otros = new Set([...(veh ? porVehiculo[veh] || [] : []), ...(porCliente[vbNorm(r.cliente || '')] || [])].filter(x => x !== r));
         casos.push({
-            clave, r, area: areaActual, marca: r.marca, alta, vence, primera, plazo, estado, cerrado, responsable,
-            fechaSolucion: fechaSolucion ? String(fechaSolucion).slice(0, 10) : '',
-            diasGestion: primera ? grDiasHabiles(alta, primera) : null,
-            diasSolucion: fechaSolucion ? grDiasHabiles(alta, String(fechaSolucion).slice(0, 10)) : null,
-            motivos: mot ? [...mot.tips] : [], entradas, puntaje: r.csat, hot: r.csat <= 3
+            clave, r, area: areaActual, marca: r.marca, carga, encuesta: r.fechaEncuestaStr || '', vence, primera, plazo, etapa, estado,
+            cerrado: !!cierre, cierre, fCierre, derivadoA, ultDeriv, ultGest,
+            responsable: derivadoA && derivadoA !== 'Derivado (reporte)' ? derivadoA : (ultGest ? ultGest.quien || ultGest.u : ''),
+            dDeriv: primeraDeriv ? grDiasHabiles(carga, primeraDeriv) : null,
+            dGest: primeraGest ? grDiasHabiles(carga, primeraGest) : null,
+            dCierre: fCierre ? grDiasHabiles(carga, fCierre) : null,
+            antiguedad: !cierre && carga ? grDiasHabiles(carga, hoy) : null,
+            motivos: mot ? [...mot.tips] : [], entradas, puntaje: r.csat, hot: r.csat <= 3,
+            reincidente: otros.size, anteriores: [...otros]
         });
     });
     return casos;
 }
 
+const grMediana = arr => { const v = arr.filter(x => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
 function grResumen(casos) {
     const n = k => casos.filter(c => c.plazo === k).length;
     const evaluados = n('En plazo') + n('Fuera de plazo') + n('Vencido');
-    const med = arr => { const v = arr.filter(x => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
+    const cerrados = casos.filter(c => c.cerrado);
     return {
         total: casos.length, enPlazo: n('En plazo'), fuera: n('Fuera de plazo'), vencidos: n('Vencido'), venceHoy: n('Vence hoy'),
-        aTiempo: n('A tiempo'), anteriores: n('Anterior al seguimiento'), sinFecha: n('Sin fecha'),
+        aTiempo: n('A tiempo'), anteriores: n('Anterior al seguimiento'),
         cumplimiento: evaluados ? n('En plazo') / evaluados * 100 : null,
-        abiertos: casos.filter(c => !c.cerrado).length, solucionados: casos.filter(c => c.estado === 'Solucionado' || c.estado === 'Finalizado').length,
-        medGestion: med(casos.map(c => c.diasGestion)), medSolucion: med(casos.map(c => c.diasSolucion)), hot: casos.filter(c => c.hot).length
+        derivados: casos.filter(c => c.dDeriv != null || c.derivadoA).length, gestionados: casos.filter(c => c.dGest != null).length,
+        abiertos: casos.length - cerrados.length, cerrados: cerrados.length,
+        solucionados: cerrados.filter(c => /^Solucionado$|Finalizado/.test(c.cierre.resultado || '')).length,
+        medDeriv: grMediana(casos.map(c => c.dDeriv)), medGest: grMediana(casos.map(c => c.dGest)), medCierre: grMediana(casos.map(c => c.dCierre)),
+        abiertosSeg: casos.filter(c => !c.cerrado && c.plazo !== 'Anterior al seguimiento').length,
+        medAntig: grMediana(casos.filter(c => c.plazo !== 'Anterior al seguimiento').map(c => c.antiguedad)), hot: casos.filter(c => c.hot).length, reinc: casos.filter(c => c.reincidente).length
     };
 }
 
-let grFiltro = { marca: null, plazo: '', estado: '', responsable: '', texto: '', pagina: 1 };
+let grFiltro = { marca: null, plazo: '', etapa: '', responsable: '', especial: '', texto: '', pagina: 1 };
+let grUltimosCasos = [];
 
 function renderGestionReclamos() {
     const cont = document.getElementById('gestionReclamosContent');
     if (!cont) return;
-    if (!surveyData.length) {
-        cont.innerHTML = '<p class="no-data">Cargá el reporte de encuestas para ver los reclamos a gestionar.</p>';
-        return;
-    }
-    const casos = grCasos();
-    const marcas = [...new Set(casos.map(c => c.marca))].sort((a, b) => (a.toUpperCase() === 'VOLKSWAGEN' ? -1 : b.toUpperCase() === 'VOLKSWAGEN' ? 1 : a.localeCompare(b)));
-    // Foco Volkswagen: la bandeja arranca en VW si hay casos de VW
-    if (grFiltro.marca === null) grFiltro.marca = marcas.find(m => m.toUpperCase() === 'VOLKSWAGEN') || '';
+    if (!surveyData.length) { cont.innerHTML = '<p class="no-data">Cargá el reporte de encuestas para ver los reclamos a gestionar.</p>'; return; }
+    const casos = grUltimosCasos = grCasos();
+    const esVW = m => String(m).toUpperCase() === 'VOLKSWAGEN';
+    const marcas = [...new Set(casos.map(c => c.marca))].sort((a, b) => (esVW(a) ? -1 : esVW(b) ? 1 : a.localeCompare(b)));
+    if (grFiltro.marca === null) grFiltro.marca = marcas.find(esVW) || '';   // foco Volkswagen
     if (grFiltro.marca && !marcas.includes(grFiltro.marca)) grFiltro.marca = '';
-    const tot = grResumen(casos);
+    const enMarca = casos.filter(c => !grFiltro.marca || c.marca === grFiltro.marca);
+    const tot = grResumen(casos), foco = grResumen(enMarca);
     const pct = v => v == null ? '—' : Math.round(v) + '%';
-    const dias = v => v == null ? '—' : v === 0 ? 'mismo día' : v === 1 ? '1 día háb.' : v + ' días háb.';
-    const T = term();
+    const T = term(), yo = vbNorm(grUsuario());
+    const colorPct = v => v == null ? '' : v >= 90 ? 'var(--success)' : v >= 70 ? 'var(--warning)' : 'var(--danger)';
 
-    const tablaPor = (titulo, campo, etiqueta, destacar) => {
+    const tablaPor = (titulo, clave, etiqueta, destacar) => {
         const g = {};
-        casos.forEach(c => { const k = (campo === 'responsable' ? c.responsable : campo === 'marca' ? c.marca : c.r[campo]) || '(sin dato)'; (g[k] = g[k] || []).push(c); });
+        casos.forEach(c => { const k = clave(c) || '(sin dato)'; (g[k] = g[k] || []).push(c); });
         const filas = Object.entries(g).map(([k, cs]) => [k, grResumen(cs)])
-            .sort((a, b) => destacar ? ((a[0].toUpperCase() === 'VOLKSWAGEN' ? -1 : 0) - (b[0].toUpperCase() === 'VOLKSWAGEN' ? -1 : 0)) || b[1].total - a[1].total : b[1].total - a[1].total);
-        const colorPct = v => v == null ? '' : v >= 90 ? 'var(--success)' : v >= 70 ? 'var(--warning)' : 'var(--danger)';
+            .sort((a, b) => (destacar ? (esVW(b[0]) - esVW(a[0])) : 0) || b[1].total - a[1].total);
         return `<div class="chart-card"><div class="chart-title">${titulo}</div>
             <div class="table-scroll"><table class="cruce-table gr-tabla-res">
-            <thead><tr><th>${etiqueta}</th><th class="num">Casos</th><th class="num">🔥 1 a 3</th><th class="num">En plazo</th><th class="num">Fuera de plazo</th>
-                <th class="num">Vencidos sin gestión</th><th class="num">Cumplimiento 24 hs háb.</th><th class="num">1ª gestión (mediana)</th>
-                <th class="num">Abiertos</th><th class="num">Solucionados</th><th class="num">Solución (mediana)</th></tr></thead>
-            <tbody>${filas.map(([k, s]) => `<tr class="${destacar && k.toUpperCase() === 'VOLKSWAGEN' ? 'gr-vw' : ''}">
-                <td><strong>${escHtml(k)}</strong></td><td class="num">${fmt(s.total)}</td><td class="num">${fmt(s.hot)}</td>
-                <td class="num">${fmt(s.enPlazo)}</td><td class="num">${fmt(s.fuera)}</td><td class="num">${s.vencidos ? `<strong style="color:var(--danger)">${fmt(s.vencidos)}</strong>` : '0'}</td>
-                <td class="num"><strong style="color:${colorPct(s.cumplimiento)}">${pct(s.cumplimiento)}</strong></td><td class="num">${dias(s.medGestion)}</td>
-                <td class="num">${fmt(s.abiertos)}</td><td class="num">${fmt(s.solucionados)}</td><td class="num">${dias(s.medSolucion)}</td></tr>`).join('')}</tbody>
-            </table></div></div>`;
+            <thead><tr><th>${etiqueta}</th><th class="num">Casos</th><th class="num">Vencidos sin gestión</th><th class="num">Cumplimiento 24 hs háb.</th>
+                <th class="num">→ Derivación</th><th class="num">→ Gestión</th><th class="num">Abiertos en seguimiento</th><th class="num">→ Cierre</th><th class="num">Solucionados</th></tr></thead>
+            <tbody>${filas.map(([k, s]) => `<tr class="${destacar && esVW(k) ? 'gr-vw' : ''}">
+                <td><strong>${escHtml(k)}</strong></td><td class="num">${fmt(s.total)}</td>
+                <td class="num">${s.vencidos ? `<strong style="color:var(--danger)">${fmt(s.vencidos)}</strong>` : '0'}</td>
+                <td class="num"><strong style="color:${colorPct(s.cumplimiento)}">${pct(s.cumplimiento)}</strong></td>
+                <td class="num">${grDias(s.medDeriv)}</td><td class="num">${grDias(s.medGest)}</td>
+                <td class="num">${fmt(s.abiertosSeg)}</td><td class="num">${grDias(s.medCierre)}</td>
+                <td class="num">${fmt(s.solucionados)} <span class="vb-pct">${s.cerrados ? pct(s.solucionados / s.cerrados * 100) : ''}</span></td></tr>`).join('')}</tbody>
+            </table></div><p class="cruce-nota">→ = mediana de días hábiles desde la carga del reclamo.</p></div>`;
     };
+
+    // Recorrido (embudo) del foco: carga → derivación → gestión → cierre
+    const paso = (titulo, n, base, med, extra) => `<div class="gr-paso"><span class="gr-paso-t">${titulo}</span>
+        <strong>${fmt(n)}</strong><span class="gr-paso-barra"><i style="width:${base ? Math.max(3, n / base * 100) : 0}%"></i></span>
+        <span class="gr-paso-s">${base ? pct(n / base * 100) + ' de los cargados' : ''}${med !== undefined ? ' · ' + (med == null ? '—' : grDias(med)) : ''}</span>${extra || ''}</div>`;
+    const recorrido = `<div class="chart-card"><div class="chart-title">Recorrido del reclamo · ${escHtml(grFiltro.marca || 'todas las marcas')}
+            <span class="chart-sub">· mediana de días hábiles desde la carga</span></div>
+        <div class="gr-recorrido">
+            ${paso('1 · Carga del reclamo', foco.total, foco.total, undefined, `<span class="gr-paso-s">${fmt(foco.hot)} con puntaje 1 a 3</span>`)}
+            ${paso('2 · Derivación', foco.derivados, foco.total, foco.medDeriv)}
+            ${paso('3 · Gestión', foco.gestionados, foco.total, foco.medGest, `<span class="gr-paso-s">${pct(foco.cumplimiento)} dentro de las 24 hs háb.</span>`)}
+            ${paso('4 · Cierre', foco.cerrados, foco.total, foco.medCierre, `<span class="gr-paso-s">${fmt(foco.solucionados)} solucionados</span>`)}
+        </div></div>`;
+
+    // Antigüedad de los abiertos (días hábiles desde la carga)
+    const tramos = [['0–1', 0, 1], ['2–3', 2, 3], ['4–5', 4, 5], ['6–10', 6, 10], ['11–20', 11, 20], ['más de 20', 21, 1e9]];
+    const abiertos = enMarca.filter(c => !c.cerrado && c.antiguedad != null && c.plazo !== 'Anterior al seguimiento');
+    const cuentas = tramos.map(([l, a, b]) => [l, abiertos.filter(c => c.antiguedad >= a && c.antiguedad <= b).length]);
+    const maxT = Math.max(1, ...cuentas.map(x => x[1]));
+    const antig = `<div class="chart-card"><div class="chart-title">Antigüedad de los casos abiertos · ${escHtml(grFiltro.marca || 'todas las marcas')}
+            <span class="chart-sub">· días hábiles desde la carga · sin los anteriores al seguimiento</span></div>
+        <div class="gr-antig">${cuentas.map(([l, n], i) => `<div class="gr-antig-col"><span class="gr-antig-n">${fmt(n)}</span>
+            <span class="gr-antig-barra ${i >= 3 ? 'gr-antig-alta' : i >= 1 ? 'gr-antig-media' : ''}" style="height:${n / maxT * 110}px"></span><span class="gr-antig-l">${l}</span></div>`).join('')}</div>
+        <p class="cruce-nota">${fmt(abiertos.length)} casos abiertos · mediana ${grDias(grMediana(abiertos.map(c => c.antiguedad)))}.</p></div>`;
 
     // Bandeja
     const txt = vbNorm(grFiltro.texto || '');
-    let bandeja = casos.filter(c => (!grFiltro.marca || c.marca === grFiltro.marca)
-        && (!grFiltro.plazo || c.plazo === grFiltro.plazo)
-        && (!grFiltro.estado || (grFiltro.estado === 'abiertos' ? !c.cerrado : c.estado === grFiltro.estado))
+    const bandeja = enMarca.filter(c => (!grFiltro.plazo || c.plazo === grFiltro.plazo)
+        && (!grFiltro.etapa || (grFiltro.etapa === 'abiertos' ? !c.cerrado : c.etapa === grFiltro.etapa))
         && (!grFiltro.responsable || c.responsable === grFiltro.responsable)
-        && (!txt || vbNorm([c.r.cliente, c.r.orden, c.r.interno, c.r.dominio, c.r.asesor, c.r.taller, c.r.comentario, c.motivos.join(' '), c.responsable].join(' ')).includes(txt)));
-    bandeja.sort((a, b) => GR_PLAZO_ORDEN.indexOf(a.plazo) - GR_PLAZO_ORDEN.indexOf(b.plazo) || (a.cerrado - b.cerrado) || String(b.alta).localeCompare(String(a.alta)));
+        && (grFiltro.especial !== 'mios' || (yo && vbNorm(c.responsable || '').includes(yo)))
+        && (grFiltro.especial !== 'reinc' || c.reincidente)
+        && (grFiltro.especial !== 'hot' || c.hot)
+        && (!txt || vbNorm([c.r.cliente, c.r.orden, c.r.interno, c.r.dominio, c.r.asesor, c.r.taller, c.r.comentario, c.motivos.join(' '), c.responsable].join(' ')).includes(txt)))
+        .sort((a, b) => GR_PLAZO_ORDEN.indexOf(a.plazo) - GR_PLAZO_ORDEN.indexOf(b.plazo) || (a.cerrado - b.cerrado) || String(b.carga).localeCompare(String(a.carga)));
     const POR_PAGINA = 50;
     const visibles = bandeja.slice(0, grFiltro.pagina * POR_PAGINA);
     const responsables = [...new Set(casos.map(c => c.responsable).filter(Boolean))].sort();
-    const estados = [...new Set(casos.map(c => c.estado))].sort();
     const opt = (v, t, sel) => `<option value="${escHtml(v)}"${v === sel ? ' selected' : ''}>${escHtml(t)}</option>`;
+    const chip = (v, t) => `<button type="button" class="gr-chip-btn${grFiltro.especial === v ? ' activo' : ''}" data-esp="${v}">${t}</button>`;
     const resB = grResumen(bandeja);
 
     cont.innerHTML = `
-        <p class="cruce-nota gr-premisa">🛎️ <strong>Premisa: trazabilidad del seguimiento.</strong> Cada encuesta completada con puntaje distinto de 5 abre un caso.
-            Hay <strong>24 horas hábiles</strong> para gestionarlo: vence al terminar el día hábil siguiente a la encuesta (sin sábados, domingos ni feriados).
-            La solución puede demorar más y se mide aparte. ${areaActual === 'ventas' ? 'En Ventas se toman también las gestiones que trae el reporte de motivos.' : ''}
-            Registrá cada acción en el caso (clic en la fila): queda con fecha, hora y usuario${sheetsConfig() ? ' en la hoja de Google, compartida con todos' : ' en este navegador (conectá Google Sheets para compartirla)'}.</p>
+        <p class="cruce-nota gr-premisa">🛎️ <strong>Trazabilidad del reclamo:</strong> carga → derivación → gestión → cierre.
+            Cada encuesta completada con puntaje distinto de 5 es un caso. La base es la <strong>carga del reclamo</strong> (fecha en que la encuesta quedó completada);
+            hay <strong>24 horas hábiles</strong> para gestionarlo (hasta el final del día hábil siguiente, sin fines de semana ni feriados). El cierre puede demorar más y se mide aparte.
+            Clic en un caso para derivarlo, registrar la gestión o cerrarlo: queda quién, cuándo y las observaciones${sheetsConfig() ? ', compartido en la hoja de Google' : ' (en este navegador: conectá Google Sheets para compartirlo)'}.</p>
         <div class="kpi-row" style="margin-bottom:1rem;">
-            ${tarjeta('Casos (≠5)', fmt(tot.total), `${fmt(tot.hot)} con puntaje 1 a 3`)}
+            ${tarjeta('Reclamos cargados', fmt(tot.total), `${fmt(tot.hot)} con puntaje 1 a 3 · ${fmt(tot.reinc)} reincidentes`)}
             ${tarjeta('Vencidos sin gestión', fmt(tot.vencidos), 'pasaron las 24 hs hábiles', tot.vencidos ? 'var(--danger)' : 'var(--success)')}
             ${tarjeta('Vencen hoy', fmt(tot.venceHoy), `${fmt(tot.aTiempo)} más a tiempo`, tot.venceHoy ? 'var(--warning)' : '')}
-            ${tarjeta('Cumplimiento 24 hs háb.', pct(tot.cumplimiento), `${fmt(tot.enPlazo)} en plazo · ${fmt(tot.fuera)} fuera · ${fmt(tot.vencidos)} vencidos`, tot.cumplimiento == null ? '' : tot.cumplimiento >= 90 ? 'var(--success)' : 'var(--warning)')}
-            ${tarjeta('Abiertos', fmt(tot.abiertos), `${fmt(tot.solucionados)} solucionados · solución mediana ${dias(tot.medSolucion)}`)}
+            ${tarjeta('Cumplimiento 24 hs háb.', pct(tot.cumplimiento), `${fmt(tot.enPlazo)} en plazo · ${fmt(tot.fuera)} fuera · ${fmt(tot.vencidos)} vencidos`, colorPct(tot.cumplimiento))}
+            ${tarjeta('Abiertos en seguimiento', fmt(tot.abiertosSeg), `antigüedad mediana ${grDias(tot.medAntig)} · ${fmt(tot.cerrados)} cerrados`)}
         </div>
-        ${tot.anteriores ? `<p class="cruce-nota">${fmt(tot.anteriores)} casos son anteriores al ${grFechaCorta(grDesde())} y no tienen gestión registrada: no cuentan como vencidos (ver "Seguimiento desde" al final).</p>` : ''}
-        ${tablaPor('Cumplimiento por marca', 'marca', 'Marca', true)}
+        ${tot.anteriores ? `<p class="cruce-nota">${fmt(tot.anteriores)} casos se cargaron antes del ${grFechaCorta(grDesde())} y no tienen gestión registrada: no cuentan como vencidos (ver "Seguimiento desde" al final).</p>` : ''}
+        <div class="charts-grid">${recorrido}${antig}</div>
+        ${tablaPor('Cumplimiento por marca', c => c.marca, 'Marca', true)}
         <div class="charts-grid">
-            ${tablaPor('Por ' + T.Taller.toLowerCase(), 'taller', T.Taller)}
-            ${tablaPor('Por responsable de la gestión', 'responsable', 'Responsable')}
+            ${tablaPor('Derivados a (responsable)', c => c.responsable, 'Responsable')}
+            ${tablaPor('Por ' + T.Taller.toLowerCase(), c => c.r.taller, T.Taller)}
         </div>
         <div class="chart-card" id="grBandejaCard">
-            <div class="chart-title">Bandeja de casos <span class="chart-sub">· ${fmt(bandeja.length)} casos · ${fmt(resB.vencidos)} vencidos · ${fmt(resB.venceHoy)} vencen hoy · ordenados por urgencia · clic en un caso para ver y registrar la gestión</span></div>
+            <div class="chart-title">Bandeja de casos <span class="chart-sub">· ${fmt(bandeja.length)} casos · ${fmt(resB.vencidos)} vencidos · ${fmt(resB.venceHoy)} vencen hoy · ordenados por urgencia</span>
+                <button type="button" class="btn-secondary gr-resumen-btn" id="grCopiar" title="Texto para pegar en WhatsApp o mail">📋 Copiar resumen del día</button></div>
             <div class="gr-filtros">
                 <select id="grMarca" aria-label="Marca">${opt('', 'Todas las marcas', grFiltro.marca)}${marcas.map(m => opt(m, m, grFiltro.marca)).join('')}</select>
                 <select id="grPlazo" aria-label="Plazo">${opt('', 'Todos los plazos', grFiltro.plazo)}${GR_PLAZO_ORDEN.map(p => opt(p, p, grFiltro.plazo)).join('')}</select>
-                <select id="grEstado" aria-label="Estado">${opt('', 'Todos los estados', grFiltro.estado)}${opt('abiertos', 'Abiertos', grFiltro.estado)}${estados.map(e => opt(e, e, grFiltro.estado)).join('')}</select>
+                <select id="grEtapa" aria-label="Etapa">${opt('', 'Todas las etapas', grFiltro.etapa)}${opt('abiertos', 'Abiertos', grFiltro.etapa)}${GR_ETAPAS.map(e => opt(e, e, grFiltro.etapa)).join('')}</select>
                 <select id="grResp" aria-label="Responsable">${opt('', 'Todos los responsables', grFiltro.responsable)}${responsables.map(r => opt(r, r, grFiltro.responsable)).join('')}</select>
                 <input type="search" id="grTexto" placeholder="Buscar cliente, ${T.Orden.toLowerCase()}, dominio, comentario…" value="${escHtml(grFiltro.texto)}">
             </div>
+            <div class="gr-chips">${chip('', 'Todos')}${chip('mios', `👤 Mis casos${grUsuario() ? ' (' + escHtml(grUsuario()) + ')' : ''}`)}${chip('hot', '🔥 Puntaje 1 a 3')}${chip('reinc', '♻️ Reincidentes')}</div>
             <div class="table-scroll"><table class="cruce-table gr-bandeja">
-                <thead><tr><th>Plazo</th><th>Encuesta</th><th>Vence</th><th>Cliente</th><th>${unidad().S}</th><th>Marca</th><th>${T.Taller}</th><th>${T.Asesor}</th>
-                    <th class="num">Puntaje</th><th>Motivo</th><th>1ª gestión</th><th>Responsable</th><th>Estado</th></tr></thead>
+                <thead><tr><th>Plazo</th><th>Carga</th><th>Vence</th><th>Cliente</th><th>${unidad().S}</th><th>Marca</th><th>${T.Taller}</th>
+                    <th class="num">Puntaje</th><th>Motivo</th><th>Derivado a</th><th>Última gestión</th><th>Cierre</th><th>Etapa</th></tr></thead>
                 <tbody>${visibles.map(c => `<tr class="gr-fila" data-caso="${escHtml(c.clave)}">
                     <td><span class="gr-chip ${GR_PLAZO_CLASE[c.plazo]}">${c.plazo}</span></td>
-                    <td>${grFechaCorta(c.alta)}</td><td>${grFechaCorta(c.vence)}</td>
-                    <td>${escHtml(c.r.cliente || '')}</td><td>${escHtml(areaActual === 'ventas' ? (c.r.interno || c.r.orden) : c.r.orden)}</td>
-                    <td>${escHtml(c.marca)}</td><td>${escHtml(c.r.taller || '')}</td><td>${escHtml(c.r.asesor || '')}</td>
+                    <td>${grFechaCorta(c.carga)}</td><td>${grFechaCorta(c.vence)}</td>
+                    <td>${c.reincidente ? `<span title="${c.reincidente} reclamo(s) más del mismo cliente o vehículo">♻️</span> ` : ''}${escHtml(c.r.cliente || '')}</td>
+                    <td>${escHtml(areaActual === 'ventas' ? (c.r.interno || c.r.orden) : c.r.orden)}</td>
+                    <td>${escHtml(c.marca)}</td><td>${escHtml(c.r.taller || '')}</td>
                     <td class="num">${c.hot ? '🔥 ' : ''}${c.puntaje}</td>
                     <td class="gr-motivo" title="${escHtml(c.r.comentario || '')}">${escHtml(c.motivos.join(', ') || '—')}</td>
-                    <td>${c.primera ? grFechaCorta(c.primera) + (c.diasGestion != null ? ` <span class="vb-pct">(${dias(c.diasGestion)})</span>` : '') : '—'}</td>
-                    <td>${escHtml(c.responsable || '—')}</td><td>${escHtml(c.estado)}</td></tr>`).join('') || '<tr><td colspan="13" class="no-data">Sin casos con estos filtros.</td></tr>'}</tbody>
+                    <td>${escHtml(c.derivadoA || '—')}${c.ultDeriv ? ` <span class="vb-pct">${grFechaCorta(grDia(c.ultDeriv))}</span>` : ''}</td>
+                    <td>${c.ultGest ? `${grFechaCorta(grDia(c.ultGest))} <span class="vb-pct">${escHtml(c.ultGest.quien || c.ultGest.u || '')}</span>` : '—'}</td>
+                    <td>${c.cierre ? `${grFechaCorta(c.fCierre)} <span class="vb-pct">${escHtml(c.cierre.resultado || '')}</span>` : '—'}</td>
+                    <td><span class="gr-etapa gr-etapa-${GR_ETAPAS.indexOf(c.etapa)}">${escHtml(c.etapa)}</span></td></tr>`).join('') || '<tr><td colspan="13" class="no-data">Sin casos con estos filtros.</td></tr>'}</tbody>
             </table></div>
             ${bandeja.length > visibles.length ? `<button type="button" class="btn-secondary" id="grMas" style="margin-top:0.6rem;">Ver ${fmt(Math.min(POR_PAGINA, bandeja.length - visibles.length))} más (quedan ${fmt(bandeja.length - visibles.length)})</button>` : ''}
         </div>
         <details class="chart-card gr-config">
             <summary>⚙️ Seguimiento desde y días hábiles</summary>
-            <p class="cruce-nota">Los casos con encuesta anterior a esta fecha y sin gestión registrada no cuentan como vencidos (son de antes de empezar a registrar la gestión).
+            <p class="cruce-nota">Los casos cargados antes de esta fecha y sin derivación ni gestión registrada no cuentan como vencidos.
                 ${sheetsConfig() ? 'Se guarda en la hoja: vale para todos.' : 'Se guarda en este navegador.'}</p>
             <label class="gr-desde">Seguimiento desde <input type="date" id="grDesde" value="${grDesde()}"></label>
-            <p class="cruce-nota">Días no hábiles: sábados, domingos y feriados nacionales 2026 (incluye los días no laborables con fines turísticos: 23/3, 10/7 y 7/12).</p>
+            <p class="cruce-nota">Días no hábiles: sábados, domingos y feriados nacionales 2026 (incluye los no laborables con fines turísticos: 23/3, 10/7 y 7/12).</p>
         </details>`;
 
     const re = () => { grFiltro.pagina = 1; renderGestionReclamos(); };
     document.getElementById('grMarca').onchange = e => { grFiltro.marca = e.target.value; re(); };
     document.getElementById('grPlazo').onchange = e => { grFiltro.plazo = e.target.value; re(); };
-    document.getElementById('grEstado').onchange = e => { grFiltro.estado = e.target.value; re(); };
+    document.getElementById('grEtapa').onchange = e => { grFiltro.etapa = e.target.value; re(); };
     document.getElementById('grResp').onchange = e => { grFiltro.responsable = e.target.value; re(); };
+    cont.querySelectorAll('[data-esp]').forEach(b => b.onclick = () => {
+        if (b.dataset.esp === 'mios' && !grUsuario()) {
+            const u = (window.prompt('¿Cómo te llamás? (así se buscan los casos derivados a vos y queda registrado quién hace cada acción)') || '').trim();
+            if (!u) return;
+            grSetUsuario(u);
+        }
+        grFiltro.especial = b.dataset.esp; re();
+    });
     let espera;
     document.getElementById('grTexto').oninput = e => {
         clearTimeout(espera);
@@ -286,6 +347,7 @@ function renderGestionReclamos() {
     };
     const mas = document.getElementById('grMas');
     if (mas) mas.onclick = () => { grFiltro.pagina++; renderGestionReclamos(); };
+    document.getElementById('grCopiar').onclick = () => grCopiarResumen(casos);
     document.getElementById('grDesde').onchange = async e => {
         const v = e.target.value || GR_DESDE_BASE;
         try { localStorage.setItem('cxGestionDesde', v); } catch (err) { /* sin almacenamiento */ }
@@ -298,7 +360,30 @@ function renderGestionReclamos() {
     }));
 }
 
-// ── Ficha del caso: datos, bitácora y registro de una acción ──
+// Resumen del día para pegar en WhatsApp o mail
+async function grCopiarResumen(casos) {
+    const hoy = grHoy();
+    const lineas = [`*Reclamos ${AREA_NOMBRES[areaActual]} · ${grFechaCorta(hoy)}*`];
+    const esVW = m => String(m).toUpperCase() === 'VOLKSWAGEN';
+    const marcas = [...new Set(casos.map(c => c.marca))].sort((a, b) => (esVW(b) - esVW(a)) || a.localeCompare(b));
+    marcas.forEach(m => {
+        const cs = casos.filter(c => c.marca === m), s = grResumen(cs);
+        if (!s.vencidos && !s.venceHoy && !s.aTiempo) return;
+        lineas.push(`\n*${m}*: 🔴 ${s.vencidos} vencidos sin gestión · 🟠 ${s.venceHoy} vencen hoy · 🔵 ${s.aTiempo} a tiempo · cumplimiento 24 hs háb. ${s.cumplimiento == null ? '—' : Math.round(s.cumplimiento) + '%'}`);
+        cs.filter(c => c.plazo === 'Vencido' || c.plazo === 'Vence hoy').slice(0, 8).forEach(c =>
+            lineas.push(`  • ${c.plazo === 'Vencido' ? '🔴' : '🟠'} ${c.r.cliente} (${areaActual === 'ventas' ? (c.r.interno || c.r.orden) : c.r.orden}) · puntaje ${c.puntaje} · ${c.motivos[0] || 'sin motivo'}${c.derivadoA ? ' · derivado a ' + c.derivadoA : ''}`));
+    });
+    const porResp = {};
+    casos.filter(c => !c.cerrado && c.responsable && c.plazo !== 'Anterior al seguimiento').forEach(c => { porResp[c.responsable] = (porResp[c.responsable] || 0) + 1; });
+    const r = Object.entries(porResp).sort((a, b) => b[1] - a[1]);
+    if (r.length) lineas.push('\n*Abiertos por responsable:* ' + r.map(([k, n]) => `${k} ${n}`).join(' · '));
+    if (lineas.length === 1) lineas.push('Sin casos pendientes de gestión. ✅');
+    const texto = lineas.join('\n');
+    try { await navigator.clipboard.writeText(texto); sheetsMostrar('Resumen del día copiado: pegalo en WhatsApp o en un mail.', 'ok'); }
+    catch (e) { window.prompt('Copiá el resumen:', texto); }
+}
+
+// ── Ficha del caso ──
 function grAbrirCaso(c) {
     let ov = document.getElementById('grOverlay');
     if (!ov) {
@@ -310,68 +395,96 @@ function grAbrirCaso(c) {
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) grCerrarCaso(); });
     }
     const r = c.r, T = term();
-    const accionOpts = GR_ACCIONES.map(([k, t]) => `<option value="${k}">${escHtml(t)}</option>`).join('');
     const ahora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    const responsables = [...new Set(Object.values(grBitacora).flat().map(e => e.r).filter(Boolean))].sort();
+    const personas = [...new Set(Object.values(grBitacora).flat().flatMap(e => [e.para, e.quien, e.u]).filter(Boolean))].sort();
+    const etapa = (n, titulo, fecha, detalle, dias, estadoCls) => `<div class="gr-step ${estadoCls}"><span class="gr-step-n">${n}</span>
+        <div><strong>${titulo}</strong><span>${fecha}</span>${detalle ? `<span class="gr-step-det">${detalle}</span>` : ''}${dias != null ? `<span class="gr-step-dias">${grDias(dias)} desde la carga</span>` : ''}</div></div>`;
+    const accionTxt = e => e.a === 'derivacion' ? `↪️ Derivado a <strong>${escHtml(e.para || '—')}</strong>`
+        : e.a === 'gestion' ? `📞 ${escHtml(e.tipo || 'Gestión')}${e.quien ? ` · hizo: <strong>${escHtml(e.quien)}</strong>` : ''}`
+        : e.a === 'cierre' ? `✅ Cierre: <strong>${escHtml(e.resultado || '')}</strong>${e.quien ? ` · cerró: ${escHtml(e.quien)}` : ''}`
+        : e.a === 'reapertura' ? '🔄 Reabierto' : '📝 Nota';
+    const tarde = c.plazo === 'Fuera de plazo' || c.plazo === 'Vencido';
     ov.innerHTML = `<div class="chart-card dm gr-caso" role="dialog" aria-modal="true" aria-labelledby="grTitulo">
         <div class="chart-title dm-head"><span id="grTitulo">${escHtml(r.cliente || 'Caso')} · ${escHtml(c.marca)} · ${unidad().S} ${escHtml(areaActual === 'ventas' ? (r.interno || r.orden) : r.orden)}</span>
             <span class="gr-chip ${GR_PLAZO_CLASE[c.plazo]}">${c.plazo}</span>
             <button type="button" class="btn-secondary dm-cerrar" id="grCerrar">✕ Cerrar</button></div>
         <div class="gr-caso-cuerpo">
+            <div class="gr-steps">
+                ${etapa(1, 'Carga del reclamo', grFechaCorta(c.carga), `encuesta ${grFechaCorta(c.encuesta)} · vence ${grFechaCorta(c.vence)}`, null, 'gr-step-ok')}
+                ${etapa(2, 'Derivación', c.ultDeriv ? grFechaHora(c.ultDeriv) : (c.derivadoA ? 'según el reporte' : 'sin derivar'), c.derivadoA ? 'a ' + escHtml(c.derivadoA) : '', c.dDeriv, c.derivadoA ? 'gr-step-ok' : 'gr-step-pend')}
+                ${etapa(3, 'Gestión', c.ultGest ? grFechaHora(c.ultGest) : 'sin gestión', c.ultGest ? escHtml(c.ultGest.quien || c.ultGest.u || '') : '', c.dGest, (c.ultGest ? 'gr-step-ok' : 'gr-step-pend') + (tarde ? ' gr-step-tarde' : ''))}
+                ${etapa(4, 'Cierre', c.cierre ? (c.cierre.origen === 'reporte' ? grFechaCorta(c.fCierre) : grFechaHora(c.cierre)) : 'abierto', c.cierre ? escHtml(c.cierre.resultado || '') : (c.antiguedad != null ? `hace ${grDias(c.antiguedad)}` : ''), c.dCierre, c.cierre ? 'gr-step-ok' : 'gr-step-pend')}
+            </div>
             <div class="gr-datos">
-                <div><span>Encuesta</span><strong>${grFechaCorta(c.alta)}</strong></div>
-                <div><span>Vence (24 hs háb.)</span><strong>${grFechaCorta(c.vence)}</strong></div>
-                <div><span>1ª gestión</span><strong>${c.primera ? grFechaCorta(c.primera) : '—'}</strong></div>
-                <div><span>Estado</span><strong>${escHtml(c.estado)}</strong></div>
                 <div><span>Puntaje</span><strong>${c.hot ? '🔥 ' : ''}${c.puntaje}${r.recomienda != null ? ` · recomienda ${r.recomienda}` : ''}</strong></div>
                 <div><span>${T.Taller}</span><strong>${escHtml(r.taller || '—')}</strong></div>
                 <div><span>${T.Asesor}</span><strong>${escHtml(r.asesor || '—')}</strong></div>
                 <div><span>${areaActual === 'ventas' ? 'Operación / dominio' : 'Dominio / modelo'}</span><strong>${escHtml(areaActual === 'ventas' ? [r.orden, r.dominio || r.chasis].filter(Boolean).join(' · ') : [r.dominio, r.modelo].filter(Boolean).join(' · ') || '—')}</strong></div>
             </div>
-            <p class="gr-coment"><strong>Motivo:</strong> ${escHtml(c.motivos.join(', ') || 'sin motivo cargado')}<br><strong>Comentario:</strong> ${escHtml(r.comentario || '—')}</p>
+            <p class="gr-coment"><strong>Motivo:</strong> ${escHtml(c.motivos.join(', ') || 'sin motivo cargado')}<br><strong>Comentario del cliente:</strong> ${escHtml(r.comentario || '—')}</p>
+            ${c.reincidente ? `<p class="gr-reinc">♻️ <strong>Reincidente:</strong> ${c.reincidente} reclamo(s) más del mismo cliente o vehículo<br>${c.anteriores.slice(0, 5).map(x => `${grFechaCorta(x.fechaCargaStr || x.fechaEncuestaStr || x.fechaStr)} · puntaje ${x.csat} · ${escHtml(x.taller || '')}${x.comentario ? ' · “' + escHtml(x.comentario.slice(0, 80)) + (x.comentario.length > 80 ? '…' : '') + '”' : ''}`).join('<br>')}</p>` : ''}
             <h4 class="gr-sub">Bitácora</h4>
-            <ol class="gr-bitacora">${c.entradas.length ? c.entradas.map(e => `<li>
-                <span class="gr-bit-fecha">${e.origen === 'reporte' ? grFechaCorta(e.f) : grFechaHora(e.f)}</span>
-                <span class="gr-bit-acc">${e.origen === 'reporte' ? 'Gestión del reporte de motivos' : escHtml(GR_ACCION[e.a] ? GR_ACCION[e.a][1] : e.a)}</span>
-                <span class="gr-bit-quien">${escHtml(e.u || '')}${e.r && e.r !== e.u ? ` → responsable: ${escHtml(e.r)}` : ''}</span>
-                ${e.n ? `<span class="gr-bit-nota">${escHtml(e.n)}</span>` : ''}</li>`).join('') : '<li class="gr-vacia">Sin gestiones registradas.</li>'}</ol>
-            <h4 class="gr-sub">Registrar acción</h4>
-            <form class="gr-form" id="grForm">
-                <label>Acción<select id="grAccion">${accionOpts}</select></label>
-                <label>Fecha y hora<input type="datetime-local" id="grCuando" value="${ahora}" max="${ahora}"></label>
-                <label>Responsable del caso<input type="text" id="grRespCaso" list="grRespLista" value="${escHtml(c.responsable || grUsuario())}"></label>
-                <label>Quién registra<input type="text" id="grUsuario" value="${escHtml(grUsuario())}" placeholder="Tu nombre" required></label>
-                <label class="gr-nota">Nota<textarea id="grNota" rows="3" placeholder="Qué se hizo, qué se acordó con el cliente, próximos pasos…"></textarea></label>
-                <datalist id="grRespLista">${responsables.map(x => `<option value="${escHtml(x)}">`).join('')}</datalist>
-                <div class="gr-form-pie"><span class="cruce-nota" id="grMsg"></span><button type="submit" class="btn-primary">Guardar en la bitácora</button></div>
+            <ol class="gr-bitacora">${c.entradas.length ? c.entradas.map(e => `<li class="gr-bit-${e.a}">
+                <span class="gr-bit-fecha">${grFechaHora(e)}</span><span class="gr-bit-acc">${accionTxt(e)}</span>
+                <span class="gr-bit-quien">registró: ${escHtml(e.u || '')}${e.origen === 'reporte' ? ' (reporte de motivos)' : ''}</span>
+                ${e.n ? `<span class="gr-bit-nota">${escHtml(e.n)}</span>` : ''}</li>`).join('') : '<li class="gr-vacia">Sin acciones registradas.</li>'}</ol>
+            <h4 class="gr-sub">Registrar</h4>
+            <div class="gr-acciones" role="tablist">
+                <button type="button" class="gr-acc" data-acc="derivacion">↪️ Derivar</button>
+                <button type="button" class="gr-acc" data-acc="gestion">📞 Gestión</button>
+                <button type="button" class="gr-acc" data-acc="${c.cerrado ? 'reapertura' : 'cierre'}">${c.cerrado ? '🔄 Reabrir' : '✅ Cerrar caso'}</button>
+                <button type="button" class="gr-acc" data-acc="nota">📝 Nota</button>
+            </div>
+            <form class="gr-form" id="grForm" data-acc="derivacion">
+                <label data-solo="derivacion gestion cierre reapertura nota">Fecha y hora<input type="datetime-local" id="grCuando" value="${ahora}" max="${ahora}" required></label>
+                <label data-solo="derivacion">Derivado a<input type="text" id="grPara" list="grPersonas" placeholder="Persona o área"></label>
+                <label data-solo="gestion">Qué se hizo<select id="grTipo">${GR_TIPOS_GESTION.map(t => `<option>${escHtml(t)}</option>`).join('')}</select></label>
+                <label data-solo="gestion cierre">Quién lo hizo<input type="text" id="grQuien" list="grPersonas" value="${escHtml(c.derivadoA && c.derivadoA !== 'Derivado (reporte)' ? c.derivadoA : grUsuario())}"></label>
+                <label data-solo="cierre">Resultado<select id="grResultado">${GR_RESULTADOS.map(t => `<option>${escHtml(t)}</option>`).join('')}</select></label>
+                <label data-solo="derivacion gestion cierre reapertura nota">Quién registra<input type="text" id="grUsuario" value="${escHtml(grUsuario())}" placeholder="Tu nombre"></label>
+                <label class="gr-nota" data-solo="derivacion gestion cierre reapertura nota">Observaciones<textarea id="grNota" rows="3" placeholder="Qué se hizo, qué se acordó con el cliente, próximos pasos…"></textarea></label>
+                <datalist id="grPersonas">${personas.map(x => `<option value="${escHtml(x)}">`).join('')}</datalist>
+                <div class="gr-form-pie"><span class="cruce-nota" id="grMsg"></span><button type="submit" class="btn-primary" id="grGuardar">Guardar</button></div>
             </form>
         </div></div>`;
     ov.hidden = false;
     document.body.classList.add('dm-abierto');
     document.getElementById('grCerrar').onclick = grCerrarCaso;
-    document.getElementById('grForm').onsubmit = async e => {
+    const form = document.getElementById('grForm');
+    const TXT = { derivacion: 'Guardar derivación', gestion: 'Guardar gestión', cierre: 'Cerrar caso', reapertura: 'Reabrir caso', nota: 'Guardar nota' };
+    const elegir = acc => {
+        form.dataset.acc = acc;
+        ov.querySelectorAll('.gr-acc').forEach(b => b.classList.toggle('activo', b.dataset.acc === acc));
+        form.querySelectorAll('[data-solo]').forEach(l => { l.hidden = !l.dataset.solo.split(' ').includes(acc); });
+        document.getElementById('grGuardar').textContent = TXT[acc];
+    };
+    ov.querySelectorAll('.gr-acc').forEach(b => b.onclick = () => elegir(b.dataset.acc));
+    // Arranca en el paso que sigue: sin derivar → derivar; derivado → gestión; cerrado → reabrir
+    elegir(c.cerrado ? 'reapertura' : (c.derivadoA || c.ultGest) ? 'gestion' : 'derivacion');
+    form.onsubmit = async e => {
         e.preventDefault();
-        const u = document.getElementById('grUsuario').value.trim();
-        if (!u) { document.getElementById('grMsg').textContent = 'Escribí tu nombre: queda registrado quién hizo cada acción.'; return; }
+        const acc = form.dataset.acc;
+        const val = id => (document.getElementById(id).value || '').trim();
+        const msg = document.getElementById('grMsg');
+        const u = val('grUsuario');
+        if (!u) { msg.textContent = 'Escribí tu nombre: queda registrado quién hizo cada acción.'; return; }
+        if (acc === 'derivacion' && !val('grPara')) { msg.textContent = 'Indicá a quién se derivó.'; return; }
+        if ((acc === 'cierre' || acc === 'nota' || acc === 'reapertura') && !val('grNota')) { msg.textContent = 'Escribí las observaciones.'; return; }
         grSetUsuario(u);
-        const cuando = document.getElementById('grCuando').value;
-        const entrada = {
-            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-            f: cuando ? new Date(cuando).toISOString() : new Date().toISOString(),
-            u, a: document.getElementById('grAccion').value,
-            r: document.getElementById('grRespCaso').value.trim(),
-            n: document.getElementById('grNota').value.trim()
-        };
-        const btn = e.target.querySelector('button[type=submit]');
-        btn.disabled = true;
-        document.getElementById('grMsg').textContent = 'Guardando…';
+        const cuando = val('grCuando');
+        const entrada = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), f: cuando ? new Date(cuando).toISOString() : new Date().toISOString(), u, a: acc, n: val('grNota') };
+        if (acc === 'derivacion') entrada.para = val('grPara');
+        if (acc === 'gestion') { entrada.tipo = val('grTipo'); entrada.quien = val('grQuien') || u; }
+        if (acc === 'cierre') { entrada.resultado = val('grResultado'); entrada.quien = val('grQuien') || u; }
+        document.getElementById('grGuardar').disabled = true;
+        msg.textContent = 'Guardando…';
         grBitacora[c.clave] = grUnirEntradas(grBitacora[c.clave], [entrada]);
         grGuardarLocal();
         const ok = await grGuardarEnHoja([c.clave]);
-        document.getElementById('grMsg').textContent = ok === false ? 'Quedó guardado en este navegador, pero no en la hoja: probá "Guardar ahora".' : '';
         renderGestionReclamos();
-        const nuevo = grCasos().find(x => x.clave === c.clave);
+        const nuevo = grUltimosCasos.find(x => x.clave === c.clave);
         if (nuevo) grAbrirCaso(nuevo); else grCerrarCaso();
+        if (ok === false) document.getElementById('grMsg').textContent = 'Quedó guardado en este navegador, pero no en la hoja.';
     };
 }
 function grCerrarCaso() {
@@ -386,10 +499,7 @@ async function grGuardarEnHoja(claves) {
     const cfg = sheetsConfig();
     if (!cfg) return null;
     try {
-        const filas = claves.map(k => {
-            const [area, marca, orden] = k.split('|');
-            return [k, area, marca, orden, JSON.stringify(grBitacora[k] || [])];
-        });
+        const filas = claves.map(k => { const [area, marca, orden] = k.split('|'); return [k, area, marca, orden, JSON.stringify(grBitacora[k] || [])]; });
         const id = Math.random().toString(36).slice(2, 10);
         await sheetsPedirConEspera(cfg, null, { accion: 'iniciar', base: 'gestion_reclamos', id, campos: GR_CAMPOS });
         await sheetsPedir(cfg, null, { accion: 'agregar', base: 'gestion_reclamos', id, filas });
@@ -420,18 +530,21 @@ async function grLeerDeHoja(cfg, info) {
     } catch (e) { /* script anterior sin la pestaña de gestión: queda la bitácora local */ }
 }
 
-// Excel de la bandeja (con la bitácora en texto)
+// Excel de la bandeja: una fila por caso con cada etapa y la bitácora completa
 registrarFuenteExcel('grBandejaCard', () => {
     const casos = grCasos();
+    const txt = e => `${grFechaHora(e)} · ${e.a === 'derivacion' ? 'Derivado a ' + (e.para || '') : e.a === 'gestion' ? (e.tipo || 'Gestión') + (e.quien ? ' (' + e.quien + ')' : '') : e.a === 'cierre' ? 'Cierre: ' + (e.resultado || '') : e.a === 'reapertura' ? 'Reabierto' : 'Nota'} · registró ${e.u || ''}${e.n ? ': ' + e.n : ''}`;
     return {
         nombre: `Gestion reclamos ${AREA_NOMBRES[areaActual]}`,
         hojas: [{ nombre: 'Casos', filas: [
-            ['Plazo', 'Fecha encuesta', 'Vence', '1ª gestión', 'Días háb. a 1ª gestión', 'Estado', 'Fecha solución', 'Días háb. a solución', 'Responsable',
-                'Cliente', unidad().S, term().Orden, 'Marca', term().Taller, term().Asesor, 'Puntaje', 'Motivo', 'Comentario', 'Bitácora'],
-            ...casos.map(c => [c.plazo, c.alta, c.vence, c.primera, c.diasGestion ?? '', c.estado, c.fechaSolucion, c.diasSolucion ?? '', c.responsable,
+            ['Plazo', 'Etapa', 'Carga del reclamo', 'Fecha encuesta', 'Vence (24 hs háb.)', 'Derivado a', 'Fecha derivación', 'Días háb. a derivación',
+                'Última gestión', 'Gestión hecha por', 'Días háb. a 1ª gestión', 'Cierre', 'Resultado', 'Cerró', 'Días háb. a cierre', 'Observaciones de cierre',
+                'Cliente', unidad().S, term().Orden, 'Marca', term().Taller, term().Asesor, 'Puntaje', 'Reincidente', 'Motivo', 'Comentario', 'Bitácora'],
+            ...casos.map(c => [c.plazo, c.etapa, c.carga, c.encuesta, c.vence, c.derivadoA, c.ultDeriv ? grDia(c.ultDeriv) : '', c.dDeriv ?? '',
+                c.ultGest ? grDia(c.ultGest) : '', c.ultGest ? (c.ultGest.quien || c.ultGest.u || '') : '', c.dGest ?? '',
+                c.fCierre, c.cierre ? c.cierre.resultado || '' : '', c.cierre ? c.cierre.quien || c.cierre.u || '' : '', c.dCierre ?? '', c.cierre ? c.cierre.n || '' : '',
                 c.r.cliente, areaActual === 'ventas' ? (c.r.interno || '') : c.r.orden, c.r.orden, c.marca, c.r.taller, c.r.asesor, c.puntaje,
-                c.motivos.join(', '), c.r.comentario,
-                c.entradas.map(e => `${e.origen === 'reporte' ? e.f : grFechaHora(e.f)} · ${e.origen === 'reporte' ? 'Reporte' : (GR_ACCION[e.a] ? GR_ACCION[e.a][1] : e.a)} · ${e.u || ''}${e.r ? ' (resp. ' + e.r + ')' : ''}${e.n ? ': ' + e.n : ''}`).join('\n')])
+                c.reincidente ? 'Sí (' + c.reincidente + ')' : '', c.motivos.join(', '), c.r.comentario, c.entradas.map(txt).join('\n')])
         ] }]
     };
 });

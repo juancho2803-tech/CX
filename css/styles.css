@@ -638,3 +638,48 @@ body.dm-abierto { overflow: hidden; }
 .gr-form textarea { height: auto; padding: 8px; resize: vertical; }
 .gr-form .gr-nota { grid-column: 1 / -1; }
 .gr-form-pie { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+/* Gestión de reclamos: recorrido, antigüedad, etapas y ficha */
+.gr-recorrido { display: grid; gap: 0.7rem; }
+.gr-paso { display: grid; grid-template-columns: 160px 60px 1fr; align-items: center; gap: 4px 10px; font-size: 13px; }
+.gr-paso-t { font-weight: 600; color: var(--text-secondary); }
+.gr-paso strong { font-size: 18px; text-align: right; }
+.gr-paso-barra { height: 12px; background: var(--bg-secondary); border-radius: 6px; overflow: hidden; }
+.gr-paso-barra i { display: block; height: 100%; background: var(--primary); border-radius: 6px; }
+.gr-paso-s { grid-column: 3; font-size: 11.5px; color: var(--text-secondary); }
+.gr-antig { display: flex; align-items: flex-end; gap: 10px; height: 150px; padding: 0 4px; }
+.gr-antig-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; }
+.gr-antig-barra { width: 100%; max-width: 54px; background: #9cc3e6; border-radius: 6px 6px 0 0; min-height: 2px; }
+.gr-antig-media { background: #f2c94c; }
+.gr-antig-alta { background: #eb5757; }
+.gr-antig-n { font-weight: 700; font-size: 13px; }
+.gr-antig-l { font-size: 11px; color: var(--text-secondary); }
+.gr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -0.2rem 0 0.7rem; }
+.gr-chip-btn { border: 1px solid var(--border-color); background: var(--bg-primary); border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; color: var(--text-primary); }
+.gr-chip-btn.activo { background: var(--primary); border-color: var(--primary); color: #fff; }
+.gr-resumen-btn { float: right; height: 30px; font-size: 12px; margin-left: 8px; }
+.gr-etapa { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; background: #eceff3; color: #5b6573; }
+.gr-etapa-1 { background: #ede4fb; color: #5b2ca0; }
+.gr-etapa-2 { background: #e2ecf8; color: #1f4e79; }
+.gr-etapa-3 { background: #dcf2e3; color: #1e6b33; }
+.gr-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 0.4rem 0 1rem; position: relative; }
+.gr-step { display: flex; gap: 8px; padding: 0.6rem 0.5rem 0.6rem 0; position: relative; }
+.gr-step::after { content: ''; position: absolute; top: 1.35rem; left: 30px; right: 4px; height: 2px; background: var(--border-color); z-index: 0; }
+.gr-step:last-child::after { display: none; }
+.gr-step-n { flex: 0 0 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px;
+    background: var(--bg-secondary); color: var(--text-secondary); border: 2px solid var(--border-color); position: relative; z-index: 1; }
+.gr-step > div { display: flex; flex-direction: column; font-size: 12px; position: relative; z-index: 1; background: var(--bg-primary); padding-right: 6px; margin-top: 30px; margin-left: -34px; }
+.gr-step strong { font-size: 12.5px; }
+.gr-step-det { color: var(--text-secondary); }
+.gr-step-dias { color: var(--primary); font-weight: 600; }
+.gr-step-ok .gr-step-n { background: var(--success); border-color: var(--success); color: #fff; }
+.gr-step-ok::after { background: var(--success); }
+.gr-step-tarde .gr-step-n { background: #f2994a; border-color: #f2994a; }
+.gr-reinc { font-size: 12.5px; background: #fff7e6; border-left: 3px solid #f2994a; padding: 0.5rem 0.8rem; border-radius: 6px; line-height: 1.5; }
+.gr-acciones { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0.7rem; }
+.gr-acc { border: 1px solid var(--border-color); background: var(--bg-primary); border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; color: var(--text-primary); }
+.gr-acc.activo { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.gr-form label[hidden] { display: none; }
+.gr-bitacora li.gr-bit-derivacion::before { background: #8e5bd6; }
+.gr-bitacora li.gr-bit-cierre::before { background: var(--success); }
+.gr-bitacora li.gr-bit-nota::before { background: var(--border-color); }
+@media (max-width: 700px) { .gr-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gr-paso { grid-template-columns: 1fr 50px; } .gr-paso-barra, .gr-paso-s { grid-column: 1 / -1; } }
