@@ -41,7 +41,7 @@ En Ventas la unidad es el **interno**. El control de encuestas no lo trae: se to
 | 👤 Por Asesor / Por Vendedor | Tasa de respuesta, NPS, LVS y % reclamos por asesor (y por técnico en Postventa), ranking y coaching |
 | 🛠️ Servicio vs Garantía | (Postventa) Cada tipología separada por tipo de orden, un vehículo por mes |
 | 🔎 Análisis de verbatims | Debilidades por etapa, oportunidades con ejemplos, control de tipificación contra el comentario y casos para revisar |
-| 📞 Productividad de encuestas | Arriba, el informe **Control de productividad**: por ejecutivo de satisfacción, marca y unidad de negocio (no iniciadas, sin contacto, pendientes, completadas, productividad contra el objetivo de 75% y estado), resumen por persona e indicador general. Debajo, generadas, completadas, tasa de respuesta y estados por marca, taller y mes; en Ventas, también por analista |
+| 📞 Productividad de encuestas | Ventas y Postventa juntas (igual en las dos áreas). Arriba, el informe **Control de productividad**: por ejecutivo de satisfacción, marca y unidad de negocio (no iniciadas, sin contacto, pendientes, completadas, productividad contra el objetivo de 75% y estado), resumen por persona e indicador general. Debajo, generadas, completadas, tasa de respuesta y estados por marca, taller y mes; en Ventas, también por analista |
 | ⏱️ Circuito 0km | (Ventas) Días de venta a patentamiento, a entrega y de patentamiento a entrega (mediana) por sucursal, marca y vendedor; averías; demora de entrega vs insatisfacción |
 
 **Buscador de arriba:** en Postventa trae la ficha del vehículo por patente o chasis (visitas, encuesta y reclamos de cada una); en Ventas, la ficha de la unidad por dominio, chasis, operación o cliente (línea de tiempo del circuito, encuesta y reclamos).

@@ -30,7 +30,7 @@ function prodTabla(titulo, grupos, etiqueta, campo) {
     const tot = prodResumen(grupos.flatMap(([, f]) => f));
     const pct = (n, t) => t ? Math.round(n / t * 100) + '%' : '—';
     const colorTasa = v => v == null ? '' : v >= 50 ? 'var(--success)' : v >= 35 ? 'var(--warning)' : 'var(--danger)';
-    const fila = (nombre, r, total, clave) => `<tr${total ? ' class="fila-total"' : ` ${attrDetalle({ t: 'e', f: { [campo]: clave === '(sin dato)' ? '' : clave }, titulo: `Encuestas · ${nombre}` })}`}>
+    const fila = (nombre, r, total, clave) => `<tr${total ? ' class="fila-total"' : ` ${attrDetalle({ t: 'e', ambas: true, f: { [campo]: clave === '(sin dato)' ? '' : clave }, titulo: `Encuestas · ${nombre}` })}`}>
         <td>${total ? '<strong>Total</strong>' : `<strong>${escHtml(nombre)}</strong>`}</td>
         <td class="num">${fmt(r.generadas)}</td><td class="num">${fmt(r.completadas)}</td>
         <td class="num"><strong style="color:${colorTasa(r.tasa)};">${pct(r.completadas, r.generadas)}</strong></td>
@@ -67,7 +67,7 @@ function prodAnalistas(enc) {
             <tbody>${filas.map(([a, f]) => {
                 const con = f.filter(r => r.csat != null);
                 const prom = con.length ? con.reduce((s, r) => s + r.csat, 0) / con.length : null;
-                return `<tr ${attrDetalle({ t: 'e', f: { analista: a }, titulo: `Encuestas completadas por ${a}` })}>
+                return `<tr ${attrDetalle({ t: 'e', ambas: true, f: { analista: a }, titulo: `Encuestas completadas por ${a}` })}>
                     <td class="nw"><strong>${escHtml(a)}</strong>${a === 'ADMIN' ? ' <span class="vb-pct">(usuario genérico)</span>' : ''}</td>
                     <td class="num"><strong>${fmt(f.length)}</strong></td><td class="num">${Math.round(f.length / conAn.length * 100)}%</td>
                     ${marcas.map(m => { const n = f.filter(r => r.marca === m).length; return `<td class="num">${n ? fmt(n) : '—'}</td>`; }).join('')}
@@ -81,11 +81,14 @@ function prodAnalistas(enc) {
 function renderProductividad() {
     const cont = document.getElementById('productividadContent');
     if (!cont) return;
-    if (!surveyData.length) {
-        cont.innerHTML = '<p class="no-data">Cargá el reporte de encuestas para ver la productividad de la gestión de encuestas.</p>';
+    if (!hayEncuestasEnAlgunArea()) {
+        cont.innerHTML = '<p class="no-data">Cargá el reporte de encuestas (de Ventas o de Postventa) para ver la productividad de la gestión de encuestas.</p>';
         return;
     }
-    const enc = filteredSurvey();
+    // Ventas + Postventa juntas, en las dos áreas
+    const enc = encuestasAmbasAreas();
+    const nVentas = enc.filter(r => r._area === 'ventas').length, nPost = enc.length - nVentas;
+    const propioFiltro = areaActual === 'ventas' ? 'sucursal y canal de venta' : 'taller';
     const agrupar = campo => {
         const g = {};
         enc.forEach(r => { const k = (campo === 'mes' ? r.mes : r[campo]) || '(sin dato)'; (g[k] = g[k] || []).push(r); });
@@ -97,6 +100,8 @@ function renderProductividad() {
     const tot = prodResumen(enc);
 
     cont.innerHTML = `
+        <p class="cruce-nota prod-ambas">📞 Incluye <strong>Ventas</strong> (${fmt(nVentas)} encuestas) y <strong>Postventa</strong> (${fmt(nPost)}) juntas.
+            Marca y fechas filtran las dos áreas; el filtro de ${propioFiltro} se aplica solo a ${AREA_NOMBRES[areaActual]}.</p>
         <div id="gestionInforme"></div>
         <div class="kpi-row" style="margin-bottom:1rem;">
             ${tarjeta('Encuestas generadas', fmt(tot.generadas))}
@@ -110,7 +115,7 @@ function renderProductividad() {
             <div class="chart-wrapper" style="height:300px;"><canvas id="chartProdMes"></canvas></div>
         </div>
         ${prodTabla('Por marca', porMarca, 'Marca', 'marca')}
-        ${prodTabla('Por ' + term().Taller.toLowerCase(), porTaller, term().Taller, 'taller')}
+        ${prodTabla('Por taller o sucursal', porTaller, 'Taller / sucursal', 'taller')}
         ${prodTabla('Por mes', porMes, 'Mes', 'mes')}
         ${prodAnalistas(enc)}`;
 

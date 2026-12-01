@@ -12,6 +12,7 @@
 
 ### Informe de gestión
 - **Control de productividad de encuestas** en la solapa Productividad, con el formato del informe de gestión: ejecutivo × marca × unidad de negocio (en Ventas, el canal; en Postventa, Servicios), productividad = completadas ÷ asignadas, brecha al 75% y estado (OK, A REVISAR desde 50%, CRÍTICO), resumen por persona e indicador general. El ejecutivo se asigna por marca y se edita en pantalla. Se descarga en Excel.
+- La solapa **Productividad de encuestas** muestra Ventas y Postventa juntas en las dos áreas (marca y fechas filtran ambas; sucursal o taller y canal, solo su área).
 
 ### Reclamos más claros
 - El bloque de reclamos explica de dónde sale cada número: de las encuestas completadas con puntaje distinto de 5, cuántas tienen motivo cargado en el detalle y cuántas no (cargadas como "Cliente sin Reclamo", sin tipificar o fuera del detalle), y cuántas pusieron 5 pero dejaron un motivo de reclamo. Cada tarjeta abre la lista.

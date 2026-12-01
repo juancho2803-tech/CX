@@ -54,7 +54,8 @@ function filasDeDetalle(spec) {
             .sort((a, b) => (b.fechas.venta || '').localeCompare(a.fechas.venta || ''));
     }
     if (spec.t === 'e') {
-        let base = surveyData.length ? filteredSurvey() : [];
+        // ambas: viene de la solapa Productividad, que junta Ventas y Postventa
+        let base = spec.ambas ? encuestasAmbasAreas() : surveyData.length ? filteredSurvey() : [];
         if (f.tecnico) {
             // Órdenes de la base de pasos trabajadas por ese técnico (sin anuladas ni internas)
             const ordenes = new Set(pasosData.filter(o => (o.tecnicos || []).includes(f.tecnico) && !/anulad/i.test(o.estadoOrden) && !/^interna/i.test(o.tipoOrden)).map(o => o.orden));

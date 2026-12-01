@@ -136,6 +136,26 @@ function applyFilters() {
 }
 
 // Filtra la base de encuestas por la marca y fechas seleccionadas
+// Encuestas de Ventas y Postventa juntas (solapa Productividad). Cada fila queda marcada con su área (_area).
+// Marca y fechas filtran las dos áreas; sucursal o taller y canal son propios del área elegida y filtran solo esa.
+function encuestasAmbasAreas() {
+    const marcaS = seleccionados('marcaFilter').map(v => v.toUpperCase());
+    const df = document.getElementById('dateFrom').value;
+    const dt = document.getElementById('dateTo').value;
+    const otra = areaActual === 'ventas' ? 'postventa' : 'ventas';
+    const propias = filteredSurvey();
+    propias.forEach(r => { r._area = areaActual; });
+    const ajenas = (AREAS[otra].surveyData || []).filter(r => {
+        if (marcaS.length && !marcaS.includes((r.marca || '').toUpperCase())) return false;
+        if (df && r.fechaStr && r.fechaStr < df) return false;
+        if (dt && r.fechaStr && r.fechaStr > dt) return false;
+        return true;
+    });
+    ajenas.forEach(r => { r._area = otra; });
+    return areaActual === 'ventas' ? propias.concat(ajenas) : ajenas.concat(propias);
+}
+const hayEncuestasEnAlgunArea = () => surveyData.length > 0 || Object.keys(AREAS).some(a => a !== areaActual && (AREAS[a].surveyData || []).length);
+
 function filteredSurvey() {
     const marcaS = Array.from(document.getElementById('marcaFilter').selectedOptions).map(o => o.value.toUpperCase()).filter(v => v);
     const tallS = tallerSel();

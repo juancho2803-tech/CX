@@ -37,7 +37,7 @@ function gestionColumna(estado) {
 }
 
 function gestionUnidad(r) {
-    if (areaActual !== 'ventas') return 'Servicios';
+    if ((r._area || areaActual) !== 'ventas') return 'Servicios';
     const c = r.canalVenta || normCanal(r.tipoOrden);
     return GESTION_UNIDADES_VENTAS[c] || (c && c !== SIN_CANAL ? c.charAt(0) + c.slice(1).toLowerCase() : 'Sin canal');
 }
@@ -80,7 +80,7 @@ function gestionEscala() {
 }
 
 function gestionDatos() {
-    const enc = filteredSurvey();
+    const enc = encuestasAmbasAreas();   // Ventas + Postventa juntas
     const filas = {};
     enc.forEach(r => {
         r.unidadNegocio = gestionUnidad(r);
@@ -92,7 +92,7 @@ function gestionDatos() {
         f[r.columnaGestion]++;
         f.asignadas++;
     });
-    const ordenUnidad = Object.values(GESTION_UNIDADES_VENTAS);
+    const ordenUnidad = [...Object.values(GESTION_UNIDADES_VENTAS), 'Sin canal', 'Servicios'];
     const posMarca = m => { const i = GESTION_ORDEN_MARCAS.indexOf(m); return i < 0 ? 99 : i; };
     const lista = Object.values(filas).sort((a, b) => posMarca(a.marca) - posMarca(b.marca) || a.marca.localeCompare(b.marca)
         || a.ejecutivo.localeCompare(b.ejecutivo)
@@ -123,13 +123,13 @@ const gestionBrecha = p => p == null ? null : Math.max(0, GESTION_OBJETIVO - p);
 function renderGestion() {
     const cont = document.getElementById('gestionInforme');
     if (!cont) return;
-    if (!surveyData.length) { cont.innerHTML = ''; return; }
+    if (!hayEncuestasEnAlgunArea()) { cont.innerHTML = ''; return; }
     const d = gestionDatos();
     const escala = gestionEscala(), escalaRes = escala;
     const hoy = new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const n = v => fmt(v);
     const estadoCls = e => e === 'OK' ? 'g-ok' : e === 'A REVISAR' ? 'g-revisar' : e ? 'g-critico' : '';
-    const det = (f, extra, titulo) => attrDetalle({ t: 'e', f: { marca: f.marca, ...(f.unidad ? { unidadNegocio: f.unidad } : {}), ...extra }, titulo });
+    const det = (f, extra, titulo) => attrDetalle({ t: 'e', ambas: true, f: { marca: f.marca, ...(f.unidad ? { unidadNegocio: f.unidad } : {}), ...extra }, titulo });
 
     let previa = null;
     const filas = d.lista.map((f, i) => {
@@ -152,7 +152,7 @@ function renderGestion() {
         <td class="num">${gestionPct(GESTION_OBJETIVO)}</td><td class="num">${gestionPct(gestionBrecha(x.prod))}</td>
         <td class="g-estado ${estadoCls(gestionEstado(x.prod))}">${gestionEstado(x.prod)}</td></tr>`).join('');
 
-    const marcas = [...new Set(surveyData.map(r => String(r.marca || '').toUpperCase()).filter(Boolean))]
+    const marcas = [...new Set(encuestasAmbasAreas().map(r => String(r.marca || '').toUpperCase()).filter(Boolean))]
         .sort((a, b) => ((GESTION_ORDEN_MARCAS.indexOf(a) + 1) || 99) - ((GESTION_ORDEN_MARCAS.indexOf(b) + 1) || 99) || a.localeCompare(b));
     const mapa = _gestionMemoria || gestionEjecutivos();
 
@@ -217,7 +217,7 @@ registrarFuenteExcel('gestionCard', () => {
     const d = gestionDatos();
     const r1 = v => v == null ? '' : Math.round(v * 10) / 1000;   // porcentaje como fracción (formato % en Excel)
     return {
-        nombre: `Productividad encuestas ${AREA_NOMBRES[areaActual]}`,
+        nombre: 'Productividad encuestas Ventas y Postventa',
         hojas: [
             { nombre: 'Detalle', pct: [8, 9], filas: [
                 ['Ejecutivo de Satisfacción', 'Marca', 'Unidad de negocio', 'No iniciadas', 'Sin contacto', 'Pendientes', 'Completadas', 'Asignadas', 'Productividad', `Brecha a ${GESTION_OBJETIVO}%`, 'Estado'],
